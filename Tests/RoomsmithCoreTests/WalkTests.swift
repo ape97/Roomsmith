@@ -266,6 +266,23 @@ private func collider(_ p: Project, _ lvl: UUID, open: Set<UUID> = []) -> WalkCo
         #expect(abs(walk(hidden, from: V2(1000, 0), to: V2(1000, 3500)).y - 3500) < 1)
     }
 
+    @Test func aSlopeBlocksOnlyWhereItIsBelowTheEyes() {
+        var p = Project.empty(name: "S")
+        let lvl = p.levels[0].id
+        // A slab rising by 45 degrees from the south (y -1000, z 1000) to the north (y 1000, z 3000).
+        let slope = FurnitureDefinition(name: "Slope", category: "t", size: Size3(2000, 2000, 2000), components: [
+            Component(name: "slab", shape: .box, position: P3(0, 0, 1000), size: Size3(2000, 2828, 20), rotation: R3(45, 0, 0))])
+        p.definitions = [slope]
+        p.instances = [FurnitureInstance(definitionId: slope.id, levelId: lvl, name: "slope", position: P3(0, 0, 1000))]
+        // Eyes at 1638 meet the slab near y -362; the body stops its radius before that.
+        let y = walk(collider(p, lvl), from: V2(0, 2000), to: V2(0, -2000)).y
+        #expect(abs(y - (-362 + 220)) < 25)
+        // Hung higher, only its lowest edge is still in the way.
+        p.instances[0].position.z = 1600
+        #expect(collider(p, lvl).isBlocked(V2(0, -1000)))
+        #expect(!collider(p, lvl).isBlocked(V2(0, 0)))
+    }
+
     @Test func rotatedFurnitureUsesItsRotatedFootprint() {
         var p = Project.empty(name: "R")
         let lvl = p.levels[0].id

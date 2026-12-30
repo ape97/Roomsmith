@@ -103,8 +103,39 @@ public struct WalkCollider: Sendable {
             let size = FurnitureResolver.size(of: inst, definition: def)
             let z0 = Double(inst.position.z), z1 = z0 + Double(size.height)
             guard z1 > Self.walkOverHeightMm, z0 < eyeHeightMm else { continue }
-            Self.add(FurnitureResolver.footprint(of: inst, definition: def).corners, to: &fixed)
+            if z1 > eyeHeightMm, let low = Self.outlineBelowEyes(of: inst, definition: def, eyeHeightMm: eyeHeightMm) {
+                Self.add(low, to: &fixed)
+            } else {
+                Self.add(FurnitureResolver.footprint(of: inst, definition: def).corners, to: &fixed)
+            }
         }
+    }
+
+    /// Outline of what a piece with tilted parts (a sloped ceiling) really has between walk-over height and eye height,
+    /// so nothing blocks where the slope is already overhead. Empty: nothing at that height. Nil: no tilted part, the
+    /// footprint counts.
+    private static func outlineBelowEyes(of inst: FurnitureInstance, definition def: FurnitureDefinition, eyeHeightMm: Double) -> [V2]? {
+        let parts = FurnitureResolver.resolve(inst, definition: def).filter(\.visible)
+        guard parts.contains(where: { $0.rotation.x != 0 || $0.rotation.y != 0 }) else { return nil }
+        let range = walkOverHeightMm...max(eyeHeightMm, walkOverHeightMm)
+        var points: [V2] = []
+        for part in parts {
+            let corners = (0..<8).map { i -> SIMD4<Double> in
+                part.worldMatrix * SIMD4(i & 1 == 0 ? -0.5 : 0.5, i & 2 == 0 ? -0.5 : 0.5, i & 4 == 0 ? -0.5 : 0.5, 1)
+            }
+            points += corners.filter { range.contains($0.z) }.map { V2($0.x, $0.y) }
+            // Where the twelve box edges cross the two heights.
+            for i in 0..<8 {
+                for bit in [1, 2, 4] where i & bit == 0 {
+                    let a = corners[i], b = corners[i | bit]
+                    for z in [range.lowerBound, range.upperBound] where (a.z < z) != (b.z < z) {
+                        let q = a + (b - a) * ((z - a.z) / (b.z - a.z))
+                        points.append(V2(q.x, q.y))
+                    }
+                }
+            }
+        }
+        return FurnitureTopView.convexHull(points)
     }
 
     /// Balcony doors that can be turned open and have a low enough sill to walk through.
