@@ -684,6 +684,7 @@ extension SceneRenderer {
             startAngle = a
         }
         let expanded = Array(expand(Set(t.ids)))
+        if expanded.contains(where: { wallNodes[$0] != nil }) { drawWholeWalls(true) }
         var bases: [(entity: Entity, matrix: simd_float4x4)] = []
         for id in expanded {
             if let n = instNodes[id] { bases.append((n.root, n.root.transform.matrix)) }
@@ -768,6 +769,7 @@ extension SceneRenderer {
         guard case .gizmo(let g) = drag else { return }
         drag = nil
         for b in g.bases { b.entity.transform.matrix = b.matrix }
+        if drawsWholeWalls { drawWholeWalls(false) }
         model.store.endInteraction(g.expanded)
         hudText = nil
         gizmo.highlight(nil)
@@ -780,6 +782,13 @@ extension SceneRenderer {
             }
         }
         updateGizmo()
+    }
+
+    /// Switches the sharing of coplanar wall faces off for a wall drag and on again after it.
+    func drawWholeWalls(_ on: Bool) {
+        guard drawsWholeWalls != on else { return }
+        drawsWholeWalls = on
+        for level in model.project.levels { syncWalls(levelId: level.id, only: nil) }
     }
 
     static func signed(_ v: Double, decimals: Int = 0) -> String {

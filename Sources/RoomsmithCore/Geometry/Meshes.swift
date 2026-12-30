@@ -45,22 +45,31 @@ public struct MeshData: Sendable {
 
     /// Flat quad with four own vertices. Winding is chosen so the front side faces `normal`.
     mutating func addQuad(_ q: [V3], normal n: V3, role: MeshRole, uAxis: V3? = nil, vAxis: V3? = nil) {
-        let start = indices.count
+        let (u, v) = MeshData.axes(q, normal: n, uAxis: uAxis, vAxis: vAxis)
+        addPolygon(q, normal: n, role: role, uAxis: u, vAxis: v)
+    }
+
+    /// Texture axes of a quad: the given ones, else along its first edge.
+    static func axes(_ q: [V3], normal n: V3, uAxis: V3?, vAxis: V3?) -> (V3, V3) {
         var u = uAxis ?? (q[1] - q[0])
         if simd_length(u) < 1e-12 { u = q[2] - q[0] }
         u = simd_length(u) > 0 ? simd_normalize(u) : V3(1, 0, 0)
-        let v = vAxis ?? simd_cross(n, u)
+        return (u, vAxis ?? simd_cross(n, u))
+    }
+
+    /// Flat convex polygon with own vertices, as a fan. Winding is chosen so the front side faces `normal`.
+    mutating func addPolygon(_ q: [V3], normal n: V3, role: MeshRole, uAxis u: V3, vAxis v: V3) {
+        guard q.count >= 3 else { return }
+        let start = indices.count
         let base = UInt32(positions.count)
         for p in q {
             positions.append(p); normals.append(n)
             uvs.append(SIMD2(simd_dot(p, u), simd_dot(p, v)))
         }
-        let c = simd_cross(q[2] - q[0], q[3] - q[1])
-        if simd_dot(c, n) < 0 {
-            indices += [base, base + 2, base + 1, base, base + 3, base + 2]
-        } else {
-            indices += [base, base + 1, base + 2, base, base + 2, base + 3]
-        }
+        var c = V3.zero
+        for k in 1..<(q.count - 1) { c += simd_cross(q[k] - q[0], q[k + 1] - q[0]) }
+        let flip = simd_dot(c, n) < 0
+        for k in 1..<UInt32(q.count - 1) { indices += flip ? [base, base + k + 1, base + k] : [base, base + k, base + k + 1] }
         addPart(role, from: start)
     }
 
@@ -166,9 +175,20 @@ public enum Meshes {
     }
 
     /// Wall body with mitred ends, openings cut out and reveal faces (role .wallSide) inside the openings.
-    public static func wall(_ w: Wall, outline: WallOutline, openings: [Opening], baseZ: MM) -> MeshData {
+    /// `cover` leaves out what a neighbouring wall draws in the same plane (see `WallOverlap`).
+    public static func wall(_ w: Wall, outline: WallOutline, openings: [Opening], baseZ: MM, cover: WallCover = WallCover()) -> MeshData {
+        var mesh = MeshData()
+        for (i, f) in wallFaces(w, outline: outline, openings: openings, baseZ: baseZ).enumerated() {
+            let polygons = cover.patches[i].map { WallOverlap.cut(f, $0) } ?? [f.points]
+            for q in polygons { mesh.addPolygon(q, normal: f.normal, role: f.role, uAxis: f.uAxis, vAxis: f.vAxis) }
+        }
+        return mesh.regrouped()
+    }
+
+    /// The flat faces of a wall body, in a fixed order for the same input.
+    static func wallFaces(_ w: Wall, outline: WallOutline, openings: [Opening], baseZ: MM) -> [WallFace] {
         let ax = Geo.axis(w.start, w.end)
-        guard ax.length > 0, w.height > 0 else { return MeshData() }
+        guard ax.length > 0, w.height > 0 else { return [] }
         let length = ax.length, height = Double(w.height), z0 = Double(baseZ)
         let dir3 = V3(ax.dir.x, ax.dir.y, 0)
         let n3 = V3(ax.normal.x, ax.normal.y, 0)
@@ -180,7 +200,7 @@ public enum Meshes {
         breaks.sort()
         var s: [Double] = []
         for b in breaks where s.isEmpty || b - s[s.count - 1] > 1e-9 { s.append(b) }
-        if s.count < 2 { return MeshData() }
+        if s.count < 2 { return [] }
 
         func point(_ sv: Double, left: Bool, z: Double) -> V3 {
             let p = outline.facePoint(wall: w, s: sv, left: left)
@@ -193,18 +213,22 @@ public enum Meshes {
             solids.append(subtract([(0, height)], merged(covering)))
         }
 
-        var mesh = MeshData()
+        var faces: [WallFace] = []
+        func add(_ q: [V3], normal n: V3, role: MeshRole, uAxis: V3? = nil, vAxis: V3? = nil) {
+            let (u, v) = MeshData.axes(q, normal: n, uAxis: uAxis, vAxis: vAxis)
+            faces.append(WallFace(points: q, normal: n, role: role, uAxis: u, vAxis: v))
+        }
         for i in 0..<(s.count - 1) {
             let sa = s[i], sb = s[i + 1]
             for (za, zb) in solids[i] {
-                mesh.addQuad([point(sa, left: true, z: za), point(sb, left: true, z: za), point(sb, left: true, z: zb), point(sa, left: true, z: zb)],
+                add([point(sa, left: true, z: za), point(sb, left: true, z: za), point(sb, left: true, z: zb), point(sa, left: true, z: zb)],
                              normal: n3, role: .wallLeft, uAxis: dir3, vAxis: up)
-                mesh.addQuad([point(sa, left: false, z: za), point(sb, left: false, z: za), point(sb, left: false, z: zb), point(sa, left: false, z: zb)],
+                add([point(sa, left: false, z: za), point(sb, left: false, z: za), point(sb, left: false, z: zb), point(sa, left: false, z: zb)],
                              normal: -n3, role: .wallRight, uAxis: dir3, vAxis: up)
                 let topRole: MeshRole = zb >= height - 1e-9 ? .wallTop : .wallSide
-                mesh.addQuad([point(sa, left: false, z: zb), point(sb, left: false, z: zb), point(sb, left: true, z: zb), point(sa, left: true, z: zb)],
+                add([point(sa, left: false, z: zb), point(sb, left: false, z: zb), point(sb, left: true, z: zb), point(sa, left: true, z: zb)],
                              normal: up, role: topRole, uAxis: dir3, vAxis: n3)
-                mesh.addQuad([point(sa, left: false, z: za), point(sb, left: false, z: za), point(sb, left: true, z: za), point(sa, left: true, z: za)],
+                add([point(sa, left: false, z: za), point(sb, left: false, z: za), point(sb, left: true, z: za), point(sa, left: true, z: za)],
                              normal: -up, role: .wallSide, uAxis: dir3, vAxis: n3)
             }
         }
@@ -217,7 +241,7 @@ public enum Meshes {
             n = simd_normalize(n)
             if !atEnd { n = -n }
             for (za, zb) in ranges {
-                mesh.addQuad([point(sv, left: false, z: za), point(sv, left: true, z: za), point(sv, left: true, z: zb), point(sv, left: false, z: zb)],
+                add([point(sv, left: false, z: za), point(sv, left: true, z: za), point(sv, left: true, z: zb), point(sv, left: false, z: zb)],
                              normal: n, role: .wallSide)
             }
         }
@@ -227,15 +251,15 @@ public enum Meshes {
         for i in 1..<(s.count - 1) {
             let a = solids[i - 1], b = solids[i]
             for (za, zb) in subtract(a, b) {
-                mesh.addQuad([point(s[i], left: false, z: za), point(s[i], left: true, z: za), point(s[i], left: true, z: zb), point(s[i], left: false, z: zb)],
+                add([point(s[i], left: false, z: za), point(s[i], left: true, z: za), point(s[i], left: true, z: zb), point(s[i], left: false, z: zb)],
                              normal: dir3, role: .wallSide)
             }
             for (za, zb) in subtract(b, a) {
-                mesh.addQuad([point(s[i], left: false, z: za), point(s[i], left: true, z: za), point(s[i], left: true, z: zb), point(s[i], left: false, z: zb)],
+                add([point(s[i], left: false, z: za), point(s[i], left: true, z: za), point(s[i], left: true, z: zb), point(s[i], left: false, z: zb)],
                              normal: -dir3, role: .wallSide)
             }
         }
-        return mesh.regrouped()
+        return faces
     }
 
     // MARK: rooms

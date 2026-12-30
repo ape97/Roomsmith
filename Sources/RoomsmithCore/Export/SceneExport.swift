@@ -100,10 +100,11 @@ public enum SceneExport {
         for level in levels {
             let walls = p.walls.filter { $0.levelId == level.id }
             let outlines = WallOutline.compute(walls, levelId: level.id)
+            let covers = WallOverlap.covers(walls, outlines: outlines, openings: Dictionary(grouping: p.openings, by: \.wallId), baseZ: level.elevation)
             for (i, wall) in walls.enumerated() {
                 guard let ol = outlines[wall.id] else { continue }
                 let ops = p.openings.filter { $0.wallId == wall.id }
-                let mesh = Meshes.wall(wall, outline: ol, openings: ops, baseZ: level.elevation)
+                let mesh = Meshes.wall(wall, outline: ol, openings: ops, baseZ: level.elevation, cover: covers[wall.id] ?? WallCover())
                 w.object("Wall_\(i + 1)", mesh) { role in
                     switch role {
                     case .wallLeft: spec(wall.leftMaterialId)

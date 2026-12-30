@@ -12,6 +12,8 @@ struct WallSignature: Equatable {
     var outline: WallOutline
     var openings: [Opening]
     var elevation: MM
+    /// Parts drawn by neighbouring walls (see `WallOverlap`).
+    var cover: WallCover
 }
 
 struct RoomSignature: Equatable {

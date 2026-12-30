@@ -55,6 +55,8 @@ final class SceneRenderer {
     /// Merged furniture meshes shared between instances (see `MergedMeshCache`).
     let mergedMeshes = MergedMeshCache()
     var outlineCache: [UUID: [UUID: WallOutline]] = [:]
+    /// While walls are dragged only their entities move, so every wall is drawn whole: a cut-out would show as a hole.
+    var drawsWholeWalls = false
     /// Opening id to wall id; entries of removed openings are dropped when the change arrives (their old wall is marked dirty first).
     var openingWall: [UUID: UUID] = [:]
 
@@ -313,29 +315,35 @@ final class SceneRenderer {
         for o in p.openings { byWall[o.wallId, default: []].append(o) }
         let ids = Set(walls.map(\.id))
         for (id, node) in wallNodes where node.levelId == levelId && !ids.contains(id) { removeWall(id) }
-        for w in walls where only == nil || only!.contains(w.id) {
-            syncWall(w, level: level, openings: byWall[w.id] ?? [])
+        // Overlapping walls share out the faces in one plane, so a changed wall or opening can change its neighbours' meshes too.
+        // The signature keeps unaffected neighbours as they are.
+        let outlines = outlineCache[levelId] ?? [:]
+        let affected = only.map { WallOverlap.neighbourhood(of: $0, walls: walls, outlines: outlines) }
+        let covers = drawsWholeWalls ? [:] : WallOverlap.covers(walls, outlines: outlines, openings: byWall, baseZ: level.elevation, only: affected)
+        for w in walls where affected?.contains(w.id) ?? true {
+            syncWall(w, level: level, openings: byWall[w.id] ?? [], cover: covers[w.id] ?? WallCover())
         }
     }
 
-    private func syncWall(_ w: Wall, level: Level, openings: [Opening]) {
+    private func syncWall(_ w: Wall, level: Level, openings: [Opening], cover: WallCover) {
         guard let outline = outlineCache[level.id]?[w.id] else { return }
-        let sig = WallSignature(wall: w, outline: outline, openings: openings, elevation: level.elevation)
+        let sig = WallSignature(wall: w, outline: outline, openings: openings, elevation: level.elevation, cover: cover)
         if let n = wallNodes[w.id], n.signature == sig { return }
         removeWall(w.id)
         guard let levelRoot = levelRoots[level.id] else { return }
         let p = model.project
-        let data = Meshes.wall(w, outline: outline, openings: openings, baseZ: level.elevation)
+        let data = Meshes.wall(w, outline: outline, openings: openings, baseZ: level.elevation, cover: cover)
         let tileL = Double(w.leftMaterialId.flatMap { p.material($0)?.textureTile } ?? 1000)
         let tileR = Double(w.rightMaterialId.flatMap { p.material($0)?.textureTile } ?? 1000)
-        guard let built = SceneMeshes.resource(from: data, slotOf: { role in
+        // An exact duplicate of another wall has no face of its own left. It still gets a node: its doors and windows hang on it.
+        let built = SceneMeshes.resource(from: data, slotOf: { role in
             switch role { case .wallLeft: 0; case .wallRight: 1; default: 2 }
-        }, tile: { slot in slot == 0 ? tileL : (slot == 1 ? tileR : 1000) }) else { return }
-        let entity = ModelEntity(mesh: built.mesh, materials: [])
+        }, tile: { slot in slot == 0 ? tileL : (slot == 1 ? tileR : 1000) })
+        let entity = built.map { ModelEntity(mesh: $0.mesh, materials: []) } ?? ModelEntity()
         entity.name = "wall"
         levelRoot.addChild(entity)
         let keys: [MatKey] = [.of(w.leftMaterialId, .wallDefault), .of(w.rightMaterialId, .wallDefault), .wallDefault]
-        let node = WallNode(levelId: level.id, entity: entity, signature: sig, used: built.used, keys: keys)
+        let node = WallNode(levelId: level.id, entity: entity, signature: sig, used: built?.used ?? [], keys: keys)
         for o in openings {
             let leafMesh = Meshes.doorLeaf(o, wall: w, baseZ: level.elevation)
             let placement = leafMesh.indices.isEmpty ? nil : Meshes.doorLeafPlacement(o, wall: w, baseZ: level.elevation)
