@@ -11,7 +11,7 @@ and 3D.</p>
 <p align="center">
   <a href="#requirements"><img src="https://img.shields.io/badge/macOS-26%2B-black?logo=apple" alt="macOS 26+"></a>
   <a href="docs/DEVELOPMENT.md"><img src="https://img.shields.io/badge/Swift%206-SwiftUI%20%2B%20RealityKit-orange?logo=swift" alt="Swift 6, SwiftUI, RealityKit"></a>
-  <a href="docs/MCP_API.md"><img src="https://img.shields.io/badge/MCP-120%20agent%20tools-6E56CF" alt="MCP: 120 agent tools"></a>
+  <a href="docs/MCP_API.md"><img src="https://img.shields.io/badge/MCP-122%20agent%20tools-6E56CF" alt="MCP: 122 agent tools"></a>
   <a href="docs/AGENT_PROMPTS.md"><img src="https://img.shields.io/badge/prompt%20kit-ready%20to%20paste-2E8B57" alt="Prompt kit"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"></a>
   <a href="#ai-assisted-development"><img src="https://img.shields.io/badge/built%20with-AI%20assistance-8A2BE2" alt="AI-assisted"></a>
@@ -35,7 +35,7 @@ write what you want in plain words:
 >
 > *"Make it an evening scene, switch the lamps on and render the living room from the door."*
 
-The AI works on **the same open project** as you, through **120 MCP tools**: it draws walls, cuts in doors and windows,
+The AI works on **the same open project** as you, through **122 MCP tools**: it draws walls, cuts in doors and windows,
 finds the rooms, lays floors, builds furniture from individual parts (legs, frames, drawers, handles, cushions), picks
 materials, adds lamps that really glow, sets the light and renders pictures to check its own work. Every change shows up live in
 the plan and in 3D, you can keep dragging things by hand at the same time, and **every AI change is exactly one undo step**.
@@ -70,7 +70,7 @@ Where to start:
 | [docs/AGENT_PROMPTS.md](docs/AGENT_PROMPTS.md) | Prompt kit: starter rules, 15 example prompts (furnish a room, "I want this product", piece from a photo, lamps, materials, evening mood, plan check, walk-through, export), the furniture recipe with worked examples |
 | [docs/skills/roomsmith-furniture/SKILL.md](docs/skills/roomsmith-furniture/SKILL.md) | The furniture recipe as a skill for your AI client |
 | [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) | Connecting Claude Code, the safe list-get-change workflow, things to know |
-| [docs/MCP_API.md](docs/MCP_API.md) | All 120 tools with parameters, results and error codes |
+| [docs/MCP_API.md](docs/MCP_API.md) | All 122 tools with parameters, results and error codes |
 
 Roomsmith itself never fetches web pages: for "I want this product" your AI client reads the page and the photos, and
 Roomsmith receives only the numbers it builds from.
@@ -207,7 +207,7 @@ or the **Present** toolbar button):
 
 ### App
 
-- **AI agent API.** 120 MCP tools in 18 families let Claude Code (or any MCP client) read and change the open project:
+- **AI agent API.** 122 MCP tools in 18 families let Claude Code (or any MCP client) read and change the open project:
   walls, rooms, furniture, materials, light, camera, renders, reports, the library and the workspace. Every agent change
   is one undo step named "Agent: …"; [docs/PARITY.md](docs/PARITY.md) tracks that every feature is reachable by hand and
   by agent.

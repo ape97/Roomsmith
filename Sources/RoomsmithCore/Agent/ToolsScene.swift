@@ -9,15 +9,16 @@ enum Rows {
     }
 
     /// Kinds `scene.list_objects` can return.
-    static let listable: [ObjectKind] = [.level, .wall, .room, .opening, .dimension, .furniture, .group, .material, .definition, .product]
+    static let listable: [ObjectKind] = [.level, .wall, .room, .skirting, .opening, .dimension, .furniture, .group, .material, .definition, .product]
     /// Default kinds of lists and the snapshot: the things that make up the floor plan.
-    static let snapshotKinds: [ObjectKind] = [.level, .wall, .room, .opening, .dimension, .furniture, .group]
+    static let snapshotKinds: [ObjectKind] = [.level, .wall, .room, .skirting, .opening, .dimension, .furniture, .group]
 
     static func ids(_ p: Project, _ kind: ObjectKind) -> [UUID] {
         switch kind {
         case .level: p.levels.map(\.id)
         case .wall: p.walls.map(\.id)
         case .room: p.rooms.map(\.id)
+        case .skirting: p.skirtings.map(\.id)
         case .opening: p.openings.map(\.id)
         case .dimension: p.dimensions.map(\.id)
         case .furniture: p.instances.map(\.id)
@@ -90,13 +91,20 @@ enum Rows {
             if let x = p.room(e.id) {
                 o["pointCount"] = .int(Int64(x.points.count))
                 o["areaM2"] = .number((Geo.area(x.points) / 10_000).rounded() / 100)
-                o["points"] = .array(x.points.map(J.p2))
+                o["points"] = .array(x.points.map(J.p2)); o["locked"] = .bool(x.locked)
+            }
+        case .skirting:
+            if let x = p.skirting(e.id) {
+                o["start"] = J.p2(x.start); o["end"] = J.p2(x.end)
+                o["lengthMm"] = J.mm(Geo.distance(x.start, x.end))
+                o["depthMm"] = .int(x.depth); o["heightMm"] = .int(x.height); o["locked"] = .bool(x.locked)
             }
         case .opening:
             if let x = p.opening(e.id) {
                 o["type"] = .string(x.kind.rawValue); o["wallId"] = J.id(x.wallId)
                 o["offsetMm"] = .int(x.offset); o["widthMm"] = .int(x.width)
                 o["heightMm"] = .int(x.height); o["sillMm"] = .int(x.sill)
+                o["locked"] = .bool(x.locked)
             }
         case .dimension:
             if let x = p.dimension(e.id) {
@@ -285,6 +293,7 @@ enum Rows {
         case .level: merge(&o, J.encode(p.level(id)))
         case .wall: merge(&o, J.encode(p.wall(id)))
         case .room: merge(&o, J.encode(p.room(id)))
+        case .skirting: merge(&o, J.encode(p.skirting(id)))
         case .opening: merge(&o, J.encode(p.opening(id)))
         case .dimension: merge(&o, J.encode(p.dimension(id)))
         case .material: merge(&o, J.encode(p.material(id)))
@@ -307,7 +316,7 @@ enum Rows {
 
 enum SceneTools {
     static let createKinds: [String: String] = [
-        "wall": "geometry.create_wall", "room": "geometry.create_room", "opening": "geometry.add_opening",
+        "wall": "geometry.create_wall", "room": "geometry.create_room", "skirting": "geometry.add_skirting", "opening": "geometry.add_opening",
         "dimension": "geometry.create_dimension", "level": "geometry.create_level",
         "furniture": "furniture.create_instance", "product": "catalog.create_product", "group": "scene.group_objects",
     ]
@@ -343,7 +352,7 @@ enum SceneTools {
     static func specs() -> [ToolSpec] {
         var create = ToolSpec.write(
             "scene.create_object",
-            "Creates one object. `kind` selects the creating tool (wall, room, opening, dimension, level, furniture, product, group); all other arguments are the arguments of that tool (geometry.create_wall, geometry.create_room, geometry.add_opening, geometry.create_dimension, geometry.create_level, furniture.create_instance, catalog.create_product, scene.group_objects).",
+            "Creates one object. `kind` selects the creating tool (wall, room, skirting, opening, dimension, level, furniture, product, group); all other arguments are the arguments of that tool (geometry.create_wall, geometry.create_room, geometry.add_skirting, geometry.add_opening, geometry.create_dimension, geometry.create_level, furniture.create_instance, catalog.create_product, scene.group_objects).",
             ["kind": S.str("What to create.", values: createKinds.keys.sorted())], required: ["kind"]) { p, env, a in
             let kind = try a.requireString("kind")
             guard let tool = createKinds[kind] else {
@@ -357,7 +366,7 @@ enum SceneTools {
 
         return [
             .read("scene.list_objects",
-                  "Lists objects (paginated): rows with id, kind, name, rev, levelId and short geometry. Default kinds: level, wall, room, opening, dimension, furniture, group.",
+                  "Lists objects (paginated): rows with id, kind, name, rev, levelId and short geometry. Default kinds: level, wall, room, skirting, opening, dimension, furniture, group.",
                   ["kind": S.str("One kind, or omit for the floor-plan kinds.", values: Rows.listable.map(\.rawValue)),
                    "levelId": S.uuid("Only objects on this level."),
                    "query": S.str("Case-insensitive substring of the name."),
@@ -446,7 +455,7 @@ enum SceneTools {
                 return .object(["objects": rowsAfter(p, ids)])
             },
             .write("scene.set_material",
-                   "Sets or clears a material. Slots: wallLeft, wallRight, wallBoth, roomFloor, roomCeiling, openingFrame, allComponents (furniture), component:<componentId>.",
+                   "Sets or clears a material. Slots: wallLeft, wallRight, wallBoth, roomFloor, roomCeiling, skirting, openingFrame, allComponents (furniture), component:<componentId>.",
                    ["ids": S.uuids("Objects to change."), "slot": S.str("Where to apply the material."),
                     "material": .object(["description": "Material id or exact name (e.g. from scene.list_objects kind=material); null removes the material."])],
                    required: ["ids", "slot"]) { p, _, a in
@@ -454,7 +463,7 @@ enum SceneTools {
                 try p.requireAll(ids)
                 let slotName = try a.requireString("slot")
                 guard let slot = MaterialSlot(string: slotName) else {
-                    throw ToolError.invalid("slot", "unknown slot '\(slotName)'. Use wallLeft, wallRight, wallBoth, roomFloor, roomCeiling, openingFrame, allComponents or component:<uuid>")
+                    throw ToolError.invalid("slot", "unknown slot '\(slotName)'. Use wallLeft, wallRight, wallBoth, roomFloor, roomCeiling, skirting, openingFrame, allComponents or component:<uuid>")
                 }
                 guard a.present("material") else { throw ToolError.missing("material") }
                 let material = try a.raw("material").map { try p.resolveMaterial($0, field: "material") }
@@ -513,7 +522,7 @@ enum SceneTools {
                 let map = try p.duplicateObjects(ids, offset: try a.p3("offset") ?? P3(500, 500, 0))
                 return .object(["idMap": .object(map.reduce(into: [:]) { $0[$1.key.uuidString.lowercased()] = J.id($1.value) })])
             },
-            .write("scene.set_locked", "Locks or unlocks objects. Locked objects cannot be edited until unlocked.",
+            .write("scene.set_locked", "Locks or unlocks walls, rooms (floors), openings, furniture, groups and levels. Locked objects cannot be edited until unlocked. To lock the whole building use project.update_settings {buildingLocked}.",
                    ["ids": S.uuids("Objects."), "locked": S.bool("true locks.")], required: ["ids", "locked"]) { p, _, a in
                 let ids = try a.requireUUIDList("ids")
                 try p.requireAll(ids)

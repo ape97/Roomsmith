@@ -134,6 +134,12 @@ extension SceneRenderer {
             b.hi += D3(half, half, 0)
             return b
         }
+        if let s = p.skirting(id), let level = p.level(s.levelId), levelShown(level.id) {
+            let z0 = Double(level.elevation), z1 = z0 + Double(s.height)
+            var b = Bounds3.around(D3(s.polygon[0].x, s.polygon[0].y, z0))
+            for pt in s.polygon { b.extend(D3(pt.x, pt.y, z1)) }
+            return b
+        }
         if let r = p.room(id), let level = p.level(r.levelId), levelShown(level.id), !r.points.isEmpty {
             let z = Double(level.elevation)
             var b = Bounds3.around(D3(Double(r.points[0].x), Double(r.points[0].y), z))
@@ -158,6 +164,7 @@ extension SceneRenderer {
         func add(_ b: Bounds3?) { if let b { if out == nil { out = b } else { out!.extend(b) } } }
         for w in p.walls { add(bounds(of: w.id)) }
         for r in p.rooms { add(bounds(of: r.id)) }
+        for s in p.skirtings { add(bounds(of: s.id)) }
         for i in p.instances { add(bounds(of: i.id)) }
         return out
     }
@@ -642,11 +649,15 @@ extension SceneRenderer {
                 rot = g.rotationDeg
             } else if let w = p.wall(id) {
                 guard levelShown(w.levelId) else { continue }
-                locked = w.locked || p.level(w.levelId)?.locked == true
+                locked = p.isLocked(id)
+                allFurniture = false
+            } else if let s = p.skirting(id) {
+                guard levelShown(s.levelId) else { continue }
+                locked = p.isLocked(id)
                 allFurniture = false
             } else if let r = p.room(id) {
                 guard levelShown(r.levelId) else { continue }
-                locked = p.level(r.levelId)?.locked == true
+                locked = p.isLocked(id)
                 allFurniture = false
             } else {
                 continue
@@ -689,6 +700,7 @@ extension SceneRenderer {
         for id in expanded {
             if let n = instNodes[id] { bases.append((n.root, n.root.transform.matrix)) }
             else if let n = wallNodes[id] { bases.append((n.entity, n.entity.transform.matrix)) }
+            else if let n = skirtingNodes[id] { bases.append((n.entity, n.entity.transform.matrix)) }
             else if let n = roomNodes[id] {
                 if let f = n.floor { bases.append((f, f.transform.matrix)) }
                 if let c = n.ceiling { bases.append((c, c.transform.matrix)) }

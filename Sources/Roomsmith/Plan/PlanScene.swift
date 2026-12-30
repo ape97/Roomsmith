@@ -24,6 +24,13 @@ struct PlanWallItem {
     var lo: V2, hi: V2
 }
 
+struct PlanSkirtingItem {
+    var skirting: Skirting
+    var polygon: [V2]
+    var color: RGBColor?
+    var lo: V2, hi: V2
+}
+
 struct PlanOpeningItem {
     var opening: Opening
     var wallIndex: Int
@@ -62,7 +69,7 @@ struct PlanDimItem {
 }
 
 struct PlanRef {
-    enum Kind: Int { case room, wall, opening, foot, group, dim }
+    enum Kind: Int { case room, wall, skirting, opening, foot, group, dim }
     var kind: Kind
     var index: Int
     var id: UUID
@@ -81,11 +88,12 @@ struct PlanScene {
     var key: PlanSceneKey
     var rooms: [PlanRoomItem] = []
     var walls: [PlanWallItem] = []
+    var skirtings: [PlanSkirtingItem] = []
     var openings: [PlanOpeningItem] = []
     var feet: [PlanFootItem] = []
     var groups: [PlanGroupItem] = []
     var dims: [PlanDimItem] = []
-    /// All items in draw order: rooms, walls, openings, furniture, groups, dimensions.
+    /// All items in draw order: rooms, walls, skirting boards, openings, furniture, groups, dimensions.
     var refs: [PlanRef] = []
     var index: SpatialIndex?
     var byId: [UUID: PlanRef] = [:]
@@ -158,6 +166,12 @@ struct PlanScene {
             s.openings.append(makeOpeningItem(o, wall: s.walls[wi].wall, outline: s.walls[wi].outline, wallIndex: wi))
         }
 
+        for k in p.skirtings where k.levelId == levelId {
+            let poly = k.polygon
+            let (lo, hi) = bbox(poly)
+            s.skirtings.append(PlanSkirtingItem(skirting: k, polygon: poly, color: k.materialId.flatMap { floorColors[$0] }, lo: lo, hi: hi))
+        }
+
         // Furniture
         var defs: [UUID: FurnitureDefinition] = [:]
         for d in p.definitions { defs[d.id] = d }
@@ -210,6 +224,7 @@ struct PlanScene {
         }
         for (i, x) in s.rooms.enumerated() { add(.room, i, x.room.id, x.lo, x.hi) }
         for (i, x) in s.walls.enumerated() { add(.wall, i, x.wall.id, x.lo, x.hi) }
+        for (i, x) in s.skirtings.enumerated() { add(.skirting, i, x.skirting.id, x.lo, x.hi) }
         for (i, x) in s.openings.enumerated() { add(.opening, i, x.opening.id, x.lo, x.hi) }
         for (i, x) in s.feet.enumerated() { add(.foot, i, x.instance.id, x.lo, x.hi) }
         for (i, x) in s.groups.enumerated() { add(.group, i, x.group.id, x.lo, x.hi) }

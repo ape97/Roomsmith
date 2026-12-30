@@ -16,14 +16,16 @@ enum ProjectTools {
             "collisionWarnings": .bool(s.collisionWarnings),
             "defaultWallThicknessMm": .int(s.defaultWallThickness),
             "defaultWallHeightMm": .int(s.defaultWallHeight),
+            "buildingLocked": .bool(s.buildingLocked),
         ])
     }
 
-    /// Bounding box (mm) of walls, rooms and furniture, nil for an empty project.
+    /// Bounding box (mm) of walls, rooms, skirting boards and furniture, nil for an empty project.
     static func bounds(_ p: Project) -> JSONValue {
         var pts: [V2] = []
         for w in p.walls { pts.append(w.start.v); pts.append(w.end.v) }
         for r in p.rooms { pts.append(contentsOf: r.points.map(\.v)) }
+        for s in p.skirtings { pts.append(contentsOf: s.polygon) }
         for i in p.instances {
             if let d = p.definition(i.definitionId) {
                 let b = FurnitureResolver.footprint(of: i, definition: d).bounds
@@ -78,6 +80,7 @@ enum ProjectTools {
                 let p = env.project
                 let counts: [String: JSONValue] = [
                     "levels": .int(Int64(p.levels.count)), "walls": .int(Int64(p.walls.count)), "rooms": .int(Int64(p.rooms.count)),
+                    "skirtings": .int(Int64(p.skirtings.count)),
                     "openings": .int(Int64(p.openings.count)), "dimensions": .int(Int64(p.dimensions.count)),
                     "furniture": .int(Int64(p.instances.count)), "groups": .int(Int64(p.groups.count)),
                     "materials": .int(Int64(p.materials.count)), "definitions": .int(Int64(p.definitions.count)),
@@ -184,9 +187,10 @@ enum ProjectTools {
                     "angleStepDeg": S.num("Rotation snap step in degrees (>0, <=180)."),
                     "collisionWarnings": S.bool("Show collision warnings."),
                     "displayUnit": S.str("Unit shown in the UI.", values: ["mm", "cm", "m"]),
-                    "defaultWallThicknessMm": S.int("Thickness of new walls."), "defaultWallHeightMm": S.int("Height of new walls.")]) { p, _, a in
+                    "defaultWallThicknessMm": S.int("Thickness of new walls."), "defaultWallHeightMm": S.int("Height of new walls."),
+                    "buildingLocked": S.bool("Locks all walls, rooms (floors), skirting boards, doors and windows; furniture stays editable.")]) { p, _, a in
                 let keys = ["name", "snapEnabled", "snapToWalls", "snapToObjects", "snapToGrid", "gridMm", "snapToleranceMm", "angleStepDeg",
-                            "collisionWarnings", "displayUnit", "defaultWallThicknessMm", "defaultWallHeightMm"]
+                            "collisionWarnings", "displayUnit", "defaultWallThicknessMm", "defaultWallHeightMm", "buildingLocked"]
                 guard keys.contains(where: a.has) else {
                     throw ToolError.invalid(nil, "Give at least one setting: \(keys.joined(separator: ", "))")
                 }
@@ -196,6 +200,7 @@ enum ProjectTools {
                 let grid = try a.mm("gridMm"), tolerance = try a.mm("snapToleranceMm"), step = try a.double("angleStepDeg")
                 let warnings = try a.bool("collisionWarnings"), unit = try a.enumValue("displayUnit", LengthUnit.self)
                 let thickness = try a.mm("defaultWallThicknessMm"), height = try a.mm("defaultWallHeightMm")
+                let buildingLocked = try a.bool("buildingLocked")
                 if let newName { p.name = newName.trimmingCharacters(in: .whitespacesAndNewlines) }
                 p.updateSettings { s in
                     if let snapEnabled { s.snap.enabled = snapEnabled }
@@ -209,6 +214,7 @@ enum ProjectTools {
                     if let unit { s.displayUnit = unit }
                     if let thickness { s.defaultWallThickness = thickness }
                     if let height { s.defaultWallHeight = height }
+                    if let buildingLocked { s.buildingLocked = buildingLocked }
                 }
                 return .object(["name": .string(p.name), "settings": settingsJSON(p.settings)])
             },

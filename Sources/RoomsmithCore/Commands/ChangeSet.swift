@@ -54,6 +54,7 @@ public struct ChangeSet: Codable, Sendable, Equatable {
         diffList(old.levels, &new.levels, .level, stamp, &cs)
         diffList(old.walls, &new.walls, .wall, stamp, &cs)
         diffList(old.rooms, &new.rooms, .room, stamp, &cs)
+        diffList(old.skirtings, &new.skirtings, .skirting, stamp, &cs)
         diffList(old.openings, &new.openings, .opening, stamp, &cs)
         diffList(old.dimensions, &new.dimensions, .dimension, stamp, &cs)
         diffList(old.materials, &new.materials, .material, stamp, &cs)
@@ -106,6 +107,7 @@ public protocol Revisioned: Identifiable, Equatable where ID == UUID {
 extension Level: Revisioned {}
 extension Wall: Revisioned {}
 extension Room: Revisioned {}
+extension Skirting: Revisioned {}
 extension Opening: Revisioned {}
 extension Dimension: Revisioned {}
 extension Material: Revisioned {}

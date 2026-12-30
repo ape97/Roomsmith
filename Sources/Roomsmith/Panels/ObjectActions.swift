@@ -30,7 +30,7 @@ extension AppModel {
     func lockableIds(_ ids: [UUID]) -> [UUID] {
         ids.filter { id in
             guard let k = project.kind(of: id) else { return false }
-            return k == .wall || k == .furniture || k == .group
+            return k == .wall || k == .room || k == .skirting || k == .opening || k == .furniture || k == .group
         }
     }
 
@@ -43,6 +43,9 @@ extension AppModel {
 
     func isLockedForMenu(_ id: UUID) -> Bool {
         if let w = project.wall(id) { return w.locked }
+        if let r = project.room(id) { return r.locked }
+        if let s = project.skirting(id) { return s.locked }
+        if let o = project.opening(id) { return o.locked }
         if let i = project.instance(id) { return i.locked }
         if let g = project.group(id) { return g.locked }
         return false
@@ -52,6 +55,38 @@ extension AppModel {
         if let i = project.instance(id) { return !i.visible }
         if let g = project.group(id) { return g.memberIds.allSatisfy { project.instance($0)?.visible == false } && !g.memberIds.isEmpty }
         return false
+    }
+
+    // MARK: Building lock
+
+    var buildingLocked: Bool { project.settings.buildingLocked }
+
+    static func buildingLockHelp(_ locked: Bool) -> String {
+        locked ? "The building is locked: walls, floors, skirting boards, doors and windows stay put. Click to unlock."
+            : "Lock walls, floors, skirting boards, doors and windows, so only furniture can be changed"
+    }
+
+    func setBuildingLocked(_ locked: Bool) {
+        guard locked != buildingLocked else { return }
+        let ok = perform(locked ? "Lock Building" : "Unlock Building") { p in p.updateSettings { $0.buildingLocked = locked } }
+        if ok {
+            // A leftover wall or room in the selection would block moving the furniture selected with it.
+            if locked { selection = selection.filter { !project.isBuildingPart($0) } }
+            statusMessage = locked ? "Building locked: only furniture can be changed" : "Building unlocked"
+        }
+    }
+
+    /// True if the object can be moved: neither it nor (for a group) one of its members is locked.
+    func isMovable(_ id: UUID) -> Bool {
+        let p = project
+        return !p.isLocked(id) && (p.group(id)?.memberIds ?? []).allSatisfy { !p.isLocked($0) }
+    }
+
+    /// The part of `ids` a move or rotation may touch. When everything is locked all ids come back, so the command
+    /// fails with its explaining message instead of silently doing nothing.
+    func movableIds(_ ids: [UUID]) -> [UUID] {
+        let free = ids.filter(isMovable)
+        return free.isEmpty ? ids : free
     }
 
     var textEditingActive: Bool { NSApp.keyWindow?.firstResponder is NSText }
@@ -70,8 +105,12 @@ extension AppModel {
     /// True when something was deleted.
     @discardableResult
     func deleteUnlocked(_ ids: [UUID]) -> Bool {
-        let free = ids.filter { !isLockedForMenu($0) }
-        guard !free.isEmpty else { return false }
+        let p = project
+        let free = ids.filter { !p.isLocked($0) }
+        guard !free.isEmpty else {
+            if buildingLocked, ids.contains(where: p.isBuildingPart) { lastError = userMessage(for: CommandError.buildingLocked(ids)) }
+            return false
+        }
         deleteObjects(free)
         return true
     }
@@ -117,6 +156,7 @@ extension AppModel {
 
     func rotate(_ ids: [UUID], by deg: Double) {
         guard !ids.isEmpty else { return }
+        let ids = movableIds(ids)
         perform("Rotate") { p in try p.rotateObjects(ids, by: deg) }
     }
 
@@ -129,12 +169,22 @@ extension AppModel {
     func selectAllOnLevel() {
         let p = project, lid = activeLevelId
         var ids: [UUID] = []
-        ids += p.walls.filter { $0.levelId == lid }.map(\.id)
-        ids += p.rooms.filter { $0.levelId == lid }.map(\.id)
+        // A locked building stays out of the selection, so the furniture can be moved right away.
+        if !p.settings.buildingLocked {
+            ids += p.walls.filter { $0.levelId == lid }.map(\.id)
+            ids += p.rooms.filter { $0.levelId == lid }.map(\.id)
+            ids += p.skirtings.filter { $0.levelId == lid }.map(\.id)
+        }
         ids += p.dimensions.filter { $0.levelId == lid }.map(\.id)
         ids += p.groups.filter { $0.levelId == lid }.map(\.id)
         ids += p.instances.filter { $0.levelId == lid && $0.groupId == nil && $0.visible }.map(\.id)
         selection = Set(ids)
+    }
+
+    /// Skirting boards all around a room, as one undo step; the new boards become the selection.
+    func addSkirtingBoards(room id: UUID) {
+        var made: [UUID] = []
+        if perform("Add Skirting Boards", { p in made = try p.addSkirtings(room: id) }), !made.isEmpty { selection = Set(made) }
     }
 
     // MARK: Catalog placement

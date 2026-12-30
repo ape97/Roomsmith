@@ -3,7 +3,7 @@ import RoomsmithCore
 
 /// One line of the object tree. Plain value so building 1000 rows stays cheap.
 struct ObjectRow: Identifiable, Hashable {
-    enum Section: Int { case walls, rooms, furniture, groups, dimensions, other }
+    enum Section: Int { case walls, rooms, skirtings, furniture, groups, dimensions, other }
     var id: UUID
     var section: Section
     var title: String
@@ -20,7 +20,8 @@ struct ObjectRow: Identifiable, Hashable {
 enum ObjectTree {
     static func sectionTitle(_ s: ObjectRow.Section) -> String {
         switch s {
-        case .walls: "Walls"; case .rooms: "Rooms"; case .furniture: "Furniture"
+        case .walls: "Walls"; case .rooms: "Rooms"; case .skirtings: "Skirting Boards"
+        case .furniture: "Furniture"
         case .groups: "Groups"; case .dimensions: "Dimensions"; case .other: "Other"
         }
     }
@@ -41,10 +42,12 @@ enum ObjectTree {
         var instById: [UUID: FurnitureInstance] = [:]
         for i in p.instances where i.levelId == levelId { instById[i.id] = i }
 
-        func openingRow(_ o: Opening, indent: Int) -> ObjectRow {
+        let buildingLocked = p.settings.buildingLocked
+        func openingRow(_ o: Opening, wallLocked: Bool, indent: Int) -> ObjectRow {
             let sym = o.kind == .door ? "door.left.hand.open" : (o.kind == .window ? "window.vertical.closed" : "rectangle.portrait")
             var row = ObjectRow(id: o.id, section: .walls, title: p.displayName(of: o.id), detail: unit.format(o.width),
-                             symbol: sym, indent: indent, expandable: false, locked: false, hidden: false)
+                             symbol: sym, indent: indent, expandable: false,
+                             locked: buildingLocked || wallLocked || o.locked, hidden: false)
             row.counted = indent == 0 && flat
             return row
         }
@@ -57,18 +60,28 @@ enum ObjectTree {
             let ops = openingsByWall[w.id] ?? []
             let opMatches = flat ? ops.filter { matches(p.displayName(of: $0.id), "opening \($0.kind.rawValue)") } : ops
             if flat {
-                if matches(title, "wall") { walls.append(wallRow(w, title, unit, ops.count, indent: 0)) }
-                walls += opMatches.map { openingRow($0, indent: 0) }
+                if matches(title, "wall") { walls.append(wallRow(w, title, unit, ops.count, indent: 0, buildingLocked: buildingLocked)) }
+                walls += opMatches.map { openingRow($0, wallLocked: w.locked, indent: 0) }
             } else {
-                walls.append(wallRow(w, title, unit, ops.count, indent: 0))
-                if !collapsed.contains(w.id) { walls += ops.map { openingRow($0, indent: 1) } }
+                walls.append(wallRow(w, title, unit, ops.count, indent: 0, buildingLocked: buildingLocked))
+                if !collapsed.contains(w.id) { walls += ops.map { openingRow($0, wallLocked: w.locked, indent: 1) } }
             }
         }
 
         var rooms: [ObjectRow] = []
         for r in p.rooms where r.levelId == levelId && matches(r.name, "room") {
             rooms.append(ObjectRow(id: r.id, section: .rooms, title: r.name, detail: LengthUnit.areaText(Geo.area(r.points)),
-                                   symbol: "square.dashed", indent: 0, expandable: false, locked: false, hidden: false))
+                                   symbol: "square.dashed", indent: 0, expandable: false, locked: buildingLocked || r.locked, hidden: false))
+        }
+
+        var skirtings: [ObjectRow] = []
+        var k = 0
+        for s in p.skirtings where s.levelId == levelId {
+            k += 1
+            let title = "Skirting Board \(k)"
+            guard matches(title, "skirting") else { continue }
+            skirtings.append(ObjectRow(id: s.id, section: .skirtings, title: title, detail: unit.format(MM(Geo.distance(s.start, s.end).rounded())),
+                                       symbol: "ruler.fill", indent: 0, expandable: false, locked: buildingLocked || s.locked, hidden: false))
         }
 
         func furnitureRow(_ i: FurnitureInstance, indent: Int) -> ObjectRow {
@@ -109,13 +122,14 @@ enum ObjectTree {
             dims.append(ObjectRow(id: d.id, section: .dimensions, title: "Dimension", detail: unit.format(MM(Geo.distance(d.a, d.b).rounded())),
                                   symbol: "ruler", indent: 0, expandable: false, locked: false, hidden: false))
         }
-        let all: [(ObjectRow.Section, [ObjectRow])] = [(.walls, walls), (.rooms, rooms), (.furniture, furniture), (.groups, groups), (.dimensions, dims)]
+        let all: [(ObjectRow.Section, [ObjectRow])] = [(.walls, walls), (.rooms, rooms), (.skirtings, skirtings), (.furniture, furniture), (.groups, groups), (.dimensions, dims)]
         return all.filter { !$0.1.isEmpty }
     }
 
-    private static func wallRow(_ w: Wall, _ title: String, _ unit: LengthUnit, _ openings: Int, indent: Int) -> ObjectRow {
+    private static func wallRow(_ w: Wall, _ title: String, _ unit: LengthUnit, _ openings: Int, indent: Int,
+                                buildingLocked: Bool) -> ObjectRow {
         ObjectRow(id: w.id, section: .walls, title: title, detail: unit.format(MM(Geo.distance(w.start, w.end).rounded())),
-                  symbol: "line.diagonal", indent: indent, expandable: openings > 0, locked: w.locked, hidden: false)
+                  symbol: "line.diagonal", indent: indent, expandable: openings > 0, locked: buildingLocked || w.locked, hidden: false)
     }
 }
 
@@ -138,7 +152,7 @@ enum ObjectTree {
     }
 }
 
-/// Object tree of the active level: walls (with openings), rooms, furniture, groups (with members).
+/// Object tree of the active level: walls (with openings), rooms, skirting boards, furniture, groups (with members).
 struct SidebarObjectsView: View {
     @Environment(AppModel.self) private var model
     @State private var search = ""

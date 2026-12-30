@@ -51,15 +51,20 @@ text survive. Output is deterministic (dictionaries sorted by UUID/key), so unch
 `rev` columns are the per-object revision (Int). `-` = nil.
 
 - **Settings** (bullets): `displayUnit` (mm|cm|m), `snap.enabled`, `snap.grid`, `snap.tolerance`, `snap.toWalls`,
-  `snap.toObjects`, `snap.toGrid`, `snap.angleStep`, `collisionWarnings`, `defaultWallThickness`, `defaultWallHeight`, and the
+  `snap.toObjects`, `snap.toGrid`, `snap.angleStep`, `collisionWarnings`, `defaultWallThickness`, `defaultWallHeight`,
+  `buildingLocked` (true: walls, rooms, skirting boards and openings cannot be changed; missing = false), and the
   lighting of the 3D view: `lighting.northDeg` (-360...360), `lighting.dayOfYear` (1...366), `lighting.timeMinutes` (0...1439),
   `lighting.latitudeDeg` (-66...66), `lighting.mood` (daylight|evening|night|overcast), `lighting.shadows`, `lighting.exposure`
   (EV, -3...3). Missing keys take the defaults (north 0, day 172, 13:00, latitude 50, daylight, shadows on, exposure 0);
   out-of-range values are clamped on read.
 - **Levels**: `id | name | elevation | height | visible | locked | rev`
 - **Walls**: `id | level | start | end | thickness | height | leftMaterial | rightMaterial | locked | rev`
-- **Rooms**: `id | level | name | points | floorMaterial | ceilingMaterial | showFloor | showCeiling | rev`
-- **Openings**: `id | wall | kind | name | offset | width | height | sill | flipped | inward | frameMaterial | style | handle | frameWidth | mullionCols | mullionRows | glass | rev`.
+- **Rooms**: `id | level | name | points | floorMaterial | ceilingMaterial | showFloor | showCeiling | locked | rev`
+- **Skirtings**: `id | level | start | end | depth | height | material | locked | rev` (skirting boards; `start` to `end` is
+  the back edge on the wall face and the board lies on its left; `depth` 1...200 and `height` 1...1000 mm, `material` `-` = the
+  default wall material). Written after Rooms, and only when there is at least one board; a file without the section has none.
+  Boards are not tied to walls or rooms.
+- **Openings**: `id | wall | kind | name | offset | width | height | sill | flipped | inward | frameMaterial | style | handle | frameWidth | mullionCols | mullionRows | glass | locked | rev`.
   `style` (smooth|panel2|panel4|glass|sliding for doors, tiltTurn1|tiltTurn2|fixed|balconyDoor|balconyDoor2 for windows; a style that does not
   suit `kind` reads as the default: smooth for a door, fixed for a window), `handle` (lever|knob|bar|none), `frameWidth` (mm,
   clamped to 20...150), `mullionCols` and `mullionRows` (clamped to 0...6), `glass` (clear|frosted|tinted). Files without these

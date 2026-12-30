@@ -38,10 +38,10 @@ How to read it
 |---|---|---|---|---|---|
 | S1 | Select (click, marquee, tree), select all / none | yes `Panels/EditCommands.swift:52,57`, `Plan/PlanInteraction.swift` | `scene.select_objects` | - | - |
 | S2 | Frame selection (plan and 3D) | yes `Panels/EditCommands.swift:60`, `Panels/SidebarObjects.swift:224` | `camera.preset {preset: frame, ids?}` (3D); plan: `view.set {planFit}` | - | done |
-| S3 | Delete | yes `Panels/EditCommands.swift:17`, `Plan/PlanInteraction.swift:530` | `scene.delete_objects` (levels, walls, rooms, openings, dimensions, backgrounds, furniture, groups) | - | See C13, V12 for kinds it cannot delete |
+| S3 | Delete | yes `Panels/EditCommands.swift:17`, `Plan/PlanInteraction.swift:530` | `scene.delete_objects` (levels, walls, rooms, skirting boards, openings, dimensions, backgrounds, furniture, groups) | - | See C13, V12 for kinds it cannot delete |
 | S4 | Duplicate | yes `Panels/EditCommands.swift:24` | `scene.duplicate_objects` | - | - |
 | S5 | Group / ungroup | yes `Panels/EditCommands.swift:29,32` | `scene.group_objects`, `scene.ungroup_objects` | - | - |
-| S6 | Lock / unlock | yes `Panels/EditCommands.swift:37` | `scene.set_locked` | - | - |
+| S6 | Lock / unlock (walls, rooms, skirting boards, openings, furniture, groups) | yes `Panels/EditCommands.swift:37` | `scene.set_locked` | - | - |
 | S7 | Hide / show | yes `Panels/EditCommands.swift:40` | `scene.set_visible` | - | - |
 | S8 | Rotate 90 degrees / by angle | yes `Panels/EditCommands.swift:44,47`, `Panels/InspectorMulti.swift:38` | `scene.rotate_objects` | - | - |
 | S9 | Move (drag, arrow-key nudge, numeric delta) | yes `Plan/PlanInteraction.swift:212,528`, `Panels/InspectorMulti.swift:30` | `scene.move_objects` | - | - |
@@ -76,6 +76,8 @@ How to read it
 | P16 | Plan zoom, pan, fit (scroll, pinch, space-drag) | yes `Plan/PlanInteraction.swift:121-152`, `Plan/PlanCanvas.swift:195` | `view.set {planViewport, planFit}` | - | done |
 | P17 | Current tool choice (toolbar) | yes `App/ContentView.swift:188` (in the 3D-only layout only Select, Hand and Measure are enabled; the plan tools are greyed with a hint, `EditorTool.isAvailable(in:)`) | n/a | - | Mouse mode; the agent edits directly |
 | P18 | Drop furniture from library into plan | yes `Plan/PlanDrop.swift:93` | `catalog.insert_builtin`, `furniture.create_instance` | - | - |
+| P20 | Skirting boards: add around a room, doors left free | yes: "Add Skirting Boards" in the room inspector (`Panels/InspectorGeometry.swift`) | `geometry.add_skirting {roomId}` | - | done |
+| P21 | Skirting board: select, move, depth, height, material, lock, delete; add one board between two points and change its end points | partly: plan, 3D, object list and `InspectorSkirtingView`; no way to draw one board or type its end points | `geometry.add_skirting`, `geometry.update_skirting` | UI | Draw tool or end point fields in the inspector |
 
 ## 4. Levels
 
@@ -177,6 +179,7 @@ The 3D view (`Scene/SceneView.swift`, RealityKit) is wired to the camera control
 |---|---|---|---|---|---|
 | T1 | Display unit | yes `Panels/SettingsView.swift:12` | `project.update_settings {displayUnit}` | - | - |
 | T2 | Snap on / grid / walls / objects, grid size, tolerance, angle step | yes `Panels/SettingsView.swift:18-27` | `project.update_settings` (`snapEnabled`, `snapToGrid`, `snapToWalls`, `snapToObjects`, `gridMm`, `snapToleranceMm`, `angleStepDeg`) | - | - |
+| T5 | Lock Building (walls, floors, skirting boards, doors, windows) | yes `Panels/EditCommands.swift` | `project.update_settings {buildingLocked}` | - | - |
 | T3 | Collision warnings | yes `Panels/SettingsView.swift:31` | `project.update_settings {collisionWarnings}` | - | - |
 | T4 | Default wall thickness / height | yes `Panels/SettingsView.swift:36-38` | `project.update_settings` | - | - |
 
@@ -196,7 +199,7 @@ Export UI is being rebuilt (`Import/ExportActions.swift` is modified); core writ
 
 ## Totals
 
-Counted from the tables (rows, not tools). Agent tools: 120 in 18 families (`app` 5, `project` 7, `scene` 17, `geometry` 14, `catalog` 7, `furniture` 21, `background` 3, `material` 4, `camera` 5, `view` 2, `render` 2, `history` 2, `export` 2, `report` 3, `walk` 4, `light` 5, `workspace` 5, `library` 12; `scene.check_collisions` and `scene.transfer_objects` counted in `scene`). Without a row of its own: `walk.measure` (a read for agents: eye height above a worktop, window sill, clear door size, gap between two pieces; the app has no counterpart) and the reads that show the same data as the UI.
+Counted from the tables (rows, not tools). Agent tools: 122 in 18 families (`app` 5, `project` 7, `scene` 17, `geometry` 16, `catalog` 7, `furniture` 21, `background` 3, `material` 4, `camera` 5, `view` 2, `render` 2, `history` 2, `export` 2, `report` 3, `walk` 4, `light` 5, `workspace` 5, `library` 12; `scene.check_collisions` and `scene.transfer_objects` counted in `scene`). Without a row of its own: `walk.measure` (a read for agents: eye height above a worktop, window sill, clear door size, gap between two pieces; the app has no counterpart) and the reads that show the same data as the UI.
 
 See the end of "Gaps to close" for the counts.
 
@@ -259,5 +262,5 @@ Priority 3: file level and imports
 
 ### Counts (this snapshot)
 
-120 capability rows. 118 are at parity; X7 is by design (covered by X5/X6), so it is not counted as a gap. Gap column: 0 agent-only gaps, 1 UI-only gap (C18), 0 on both sides. Open work item: U9 (UI for replacing a model); A1-A22 and U1-U8 above are done.
+122 capability rows. 119 are at parity; X7 is by design (covered by X5/X6), so it is not counted as a gap. Gap column: 0 agent-only gaps, 2 UI-only gaps (C18, P21), 0 on both sides. Open work items: U9 (UI for replacing a model), P21 (draw a single skirting board); A1-A22 and U1-U8 above are done.
 Recount with `grep -E '^\| [FSPLCBVTX][0-9]+[a-z]? ' docs/PARITY.md` (row IDs may carry a letter suffix such as P6b) and the Gap column. Update this file with every tool or UI command added or removed, and keep `docs/MCP_API.md` in sync.

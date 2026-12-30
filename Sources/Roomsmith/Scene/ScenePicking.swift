@@ -5,7 +5,7 @@ import simd
 /// Ray picking against the document (no RealityKit collision shapes, so nothing has to be kept in sync).
 ///
 /// Furniture is tested per component against its unit box, walls against their oriented box (an opening that
-/// shows a frame or glass is returned instead of the wall when the ray enters through it), rooms against the floor plane.
+/// shows a frame or glass is returned instead of the wall when the ray enters through it), rooms against the floor plane, skirting boards against their box.
 @MainActor
 final class PickIndex {
     struct Entry {
@@ -105,6 +105,18 @@ final class PickIndex {
                 if o.kind == .opening { passes = true } else { offer(o.id, t, w.levelId); passes = true }
             }
             if !passes { offer(w.id, t, w.levelId) }
+        }
+
+        for s in project.skirtings where levelShown(s.levelId) {
+            guard let level = project.level(s.levelId) else { continue }
+            let ax = Geo.axis(s.start, s.end)
+            guard ax.length > 0 else { continue }
+            let rel = D3(origin.x - Double(s.start.x), origin.y - Double(s.start.y), origin.z - Double(level.elevation))
+            let lo = D3(rel.x * ax.dir.x + rel.y * ax.dir.y, rel.x * ax.normal.x + rel.y * ax.normal.y, rel.z)
+            let ld = D3(dir.x * ax.dir.x + dir.y * ax.dir.y, dir.x * ax.normal.x + dir.y * ax.normal.y, dir.z)
+            if let t = Self.slab(lo, ld, lo: D3(0, 0, 0), hi: D3(ax.length, Double(s.depth), Double(s.height))) {
+                offer(s.id, t, s.levelId)
+            }
         }
 
         if includeFloors, abs(dir.z) > 1e-9 {

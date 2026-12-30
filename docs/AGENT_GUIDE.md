@@ -1,6 +1,6 @@
 # Agent guide: working with Roomsmith from Claude Code
 
-Roomsmith exposes 120 tools (full reference: `MCP_API.md`). An agent edits the same project the user has open; every agent edit is
+Roomsmith exposes 122 tools (full reference: `MCP_API.md`). An agent edits the same project the user has open; every agent edit is
 one undo step ("Agent: ...") and the user can switch agent write access off at any time.
 
 ## 1. Connect Claude Code
@@ -99,7 +99,8 @@ Expected tool sequence: `scene.list_objects` (`category` "sofa" or `query`, `roo
 
 ## 5. Things to know
 
-* Objects the user locked (`scene.set_locked`) give `LOCKED`; do not unlock them unless asked.
+* Objects the user locked (`scene.set_locked`) give `LOCKED`; do not unlock them unless asked. The same goes for the building lock: with `settings.buildingLocked` on, every edit of a wall, room (floor), skirting board, door or window fails with `LOCKED`, furniture stays editable; switch it with `project.update_settings {buildingLocked}` only when asked.
+* **Skirting boards are building elements, not furniture.** Use `geometry.add_skirting` (a whole room by `roomId`, or one board from `start` to `end`) and `geometry.update_skirting`; do not fake them with furniture boxes. Furniture standing on the floor docks at the front of a board, not at the wall behind it. Boards do not follow when a wall or room is moved (move or recreate them), the bill of materials and room reports do not count them, and oblique corners may keep small gaps.
 * `BUSY` is reserved for "the user is editing this object right now"; no tool returns it yet. If you see it, wait a moment and retry once.
 * Long polls: `app.subscribe_changes` with `timeoutMs` at most 30000 (the client call times out at 60 s).
 * Every call is recorded in `agent-audit.jsonl` and shown in the Agents panel under "Recent calls".

@@ -79,6 +79,7 @@ public enum ProjectPackage {
         for x in p.levels { try rev(x.rev, "level \(x.id.uuidString.lowercased())") }
         for x in p.walls { try rev(x.rev, "wall \(x.id.uuidString.lowercased())") }
         for x in p.rooms { try rev(x.rev, "room \(x.id.uuidString.lowercased())") }
+        for x in p.skirtings { try rev(x.rev, "skirting \(x.id.uuidString.lowercased())") }
         for x in p.openings { try rev(x.rev, "opening \(x.id.uuidString.lowercased())") }
         for x in p.dimensions { try rev(x.rev, "dimension \(x.id.uuidString.lowercased())") }
         for x in p.materials { try rev(x.rev, "material \(x.id.uuidString.lowercased())") }
@@ -99,6 +100,10 @@ public enum ProjectPackage {
         }
         for x in p.rooms {
             for (i, pt) in x.points.enumerated() { try p2(pt, "room \(x.id.uuidString.lowercased())", "points[\(i)]") }
+        }
+        for x in p.skirtings {
+            let w = "skirting \(x.id.uuidString.lowercased())"
+            try p2(x.start, w, "start"); try p2(x.end, w, "end"); try mm(x.depth, w, "depth"); try mm(x.height, w, "height")
         }
         for x in p.openings {
             let w = "opening \(x.id.uuidString.lowercased())"

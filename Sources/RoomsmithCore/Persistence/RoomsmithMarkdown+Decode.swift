@@ -2,7 +2,7 @@ import Foundation
 
 extension RoomsmithMarkdown {
     private static let knownSections: Set<String> = [
-        "settings", "levels", "walls", "rooms", "openings", "dimensions", "materials", "assets", "backgrounds",
+        "settings", "levels", "walls", "rooms", "skirtings", "openings", "dimensions", "materials", "assets", "backgrounds",
         "camera", "saved cameras", "definitions", "instances", "groups", "products",
     ]
 
@@ -46,13 +46,20 @@ extension RoomsmithMarkdown {
             w.locked = try r.bool("locked", false); w.rev = try r.i64("rev", 0)
             return w
         }
-        p.rooms = try ctx.rows(secs["rooms"], known: ["id", "level", "name", "points", "floorMaterial", "ceilingMaterial", "showFloor", "showCeiling", "rev"]) { r in
+        p.rooms = try ctx.rows(secs["rooms"], known: ["id", "level", "name", "points", "floorMaterial", "ceilingMaterial", "showFloor", "showCeiling", "locked", "rev"]) { r in
             var x = Room(id: try r.uuid("id"), levelId: try r.uuid("level"), name: try r.str("name"), points: try r.points("points"))
             x.floorMaterialId = try r.optUUID("floorMaterial"); x.ceilingMaterialId = try r.optUUID("ceilingMaterial")
-            x.showFloor = try r.bool("showFloor", true); x.showCeiling = try r.bool("showCeiling", false); x.rev = try r.i64("rev", 0)
+            x.showFloor = try r.bool("showFloor", true); x.showCeiling = try r.bool("showCeiling", false)
+            x.locked = try r.bool("locked", false); x.rev = try r.i64("rev", 0)
             return x
         }
-        p.openings = try ctx.rows(secs["openings"], known: ["id", "wall", "kind", "name", "offset", "width", "height", "sill", "flipped", "inward", "frameMaterial", "style", "handle", "frameWidth", "mullionCols", "mullionRows", "glass", "rev"]) { r in
+        p.skirtings = try ctx.rows(secs["skirtings"], known: ["id", "level", "start", "end", "depth", "height", "material", "locked", "rev"]) { r in
+            var s = Skirting(id: try r.uuid("id"), levelId: try r.uuid("level"), start: try r.p2("start"), end: try r.p2("end"),
+                             depth: try r.i64("depth", 20), height: try r.i64("height", 50), materialId: try r.optUUID("material"))
+            s.locked = try r.bool("locked", false); s.rev = try r.i64("rev", 0)
+            return s
+        }
+        p.openings = try ctx.rows(secs["openings"], known: ["id", "wall", "kind", "name", "offset", "width", "height", "sill", "flipped", "inward", "frameMaterial", "style", "handle", "frameWidth", "mullionCols", "mullionRows", "glass", "locked", "rev"]) { r in
             var o = Opening(id: try r.uuid("id"), wallId: try r.uuid("wall"), kind: try r.enumv("kind"), name: try r.str("name", ""),
                             offset: try r.i64("offset"), width: try r.i64("width"), height: try r.i64("height"), sill: try r.i64("sill", 0))
             o.flipped = try r.bool("flipped", false); o.inward = try r.bool("inward", true)
@@ -65,6 +72,7 @@ extension RoomsmithMarkdown {
             o.frameWidth = min(max(try r.i64("frameWidth", o.frameWidth), 20), 150)
             o.mullionCols = min(max(try r.int("mullionCols", 0), 0), 6); o.mullionRows = min(max(try r.int("mullionRows", 0), 0), 6)
             o.glassType = try r.enumv("glass", o.glassType)
+            o.locked = try r.bool("locked", false)
             return o
         }
         p.dimensions = try ctx.rows(secs["dimensions"], known: ["id", "level", "a", "b", "offset", "rev"]) { r in
@@ -139,6 +147,7 @@ extension RoomsmithMarkdown {
     private static func settings(_ s: Section, _ ctx: Ctx) throws -> ProjectSettings {
         let b = ctx.bullets(s, known: ["displayUnit", "snap.enabled", "snap.grid", "snap.tolerance", "snap.toWalls", "snap.toObjects",
                                        "snap.toGrid", "snap.angleStep", "collisionWarnings", "defaultWallThickness", "defaultWallHeight",
+                                       "buildingLocked",
                                        "lighting.northDeg", "lighting.dayOfYear", "lighting.timeMinutes", "lighting.latitudeDeg",
                                        "lighting.mood", "lighting.shadows", "lighting.exposure"])
         var st = ProjectSettings()
@@ -153,6 +162,7 @@ extension RoomsmithMarkdown {
         st.collisionWarnings = try b.bool("collisionWarnings", true)
         st.defaultWallThickness = try b.i64("defaultWallThickness", 115)
         st.defaultWallHeight = try b.i64("defaultWallHeight", 2500)
+        st.buildingLocked = try b.bool("buildingLocked", false)
         let ld = LightingSettings()
         st.lighting.northDeg = try b.dbl("lighting.northDeg", ld.northDeg)
         st.lighting.dayOfYear = try b.int("lighting.dayOfYear", ld.dayOfYear)

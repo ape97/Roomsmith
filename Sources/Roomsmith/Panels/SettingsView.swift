@@ -91,6 +91,10 @@ struct SettingsView: View {
             Section("Warnings") {
                 Toggle("Collision warnings", isOn: Binding(get: { s.collisionWarnings }, set: { v in set("Collision Warnings") { $0.collisionWarnings = v } }))
             }
+            Section("Building") {
+                Toggle("Lock building", isOn: Binding(get: { s.buildingLocked }, set: { model.setBuildingLocked($0) }))
+                    .help("Walls, floors, skirting boards, doors and windows cannot be changed; furniture stays free")
+            }
             Section("New walls") {
                 LabeledContent("Thickness") { LengthField(title: "Default wall thickness", value: s.defaultWallThickness, unit: s.displayUnit, range: sizeLimit) { v in set("Wall Thickness") { $0.defaultWallThickness = v } } }
                 LabeledContent("Height") { LengthField(title: "Default wall height", value: s.defaultWallHeight, unit: s.displayUnit, range: sizeLimit) { v in set("Wall Height") { $0.defaultWallHeight = v } } }

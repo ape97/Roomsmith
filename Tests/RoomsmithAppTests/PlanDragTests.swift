@@ -39,4 +39,46 @@ struct PlanDragTests {
         let after = try #require(model.project.instance(id)).position
         #expect(after.x > before.x, "furniture did not move: \(before) -> \(after), error: \(model.lastError ?? "none")")
     }
+
+    /// Drags from one model point by 80 points to the right.
+    private func drag(_ view: PlanNSView, from m: V2) {
+        let start = view.vp.screen(m)
+        view.mouseDown(with: event(.leftMouseDown, view, at: start))
+        for i in 1...10 {
+            view.mouseDragged(with: event(.leftMouseDragged, view, at: CGPoint(x: start.x + Double(i) * 8, y: start.y)))
+        }
+        view.mouseUp(with: event(.leftMouseUp, view, at: CGPoint(x: start.x + 80, y: start.y)))
+    }
+
+    @Test func lockedBuildingStaysPutWhileFurnitureMoves() throws {
+        let (model, view, sofa) = try setup()
+        let level = try #require(model.project.levels.first).id
+        var room = UUID()
+        model.perform("Room") { p in
+            p.rooms = []; p.walls = []; p.openings = []
+            room = try p.addRoom(levelId: level, name: "R", points: [P2(0, 0), P2(6000, 0), P2(6000, 6000), P2(0, 6000)])
+        }
+        view.fit(selectionOnly: false)
+        model.setBuildingLocked(true)
+        #expect(model.buildingLocked)
+        let before = try #require(model.project.room(room)).points
+        drag(view, from: V2(500, 500))
+        #expect(model.project.room(room)?.points == before)
+        #expect(model.lastError == nil, "no error, the drag simply does not take the floor")
+        model.selection = [room, sofa]
+        let x = try #require(model.project.instance(sofa)).position.x
+        drag(view, from: V2(3000, 3000))
+        #expect(try #require(model.project.instance(sofa)).position.x > x, "\(model.lastError ?? "none")")
+        #expect(model.project.room(room)?.points == before)
+        model.selectAllOnLevel()
+        #expect(model.selection == [sofa])
+        #expect(!EditorTool.wall.isAvailable(in: .plan, buildingLocked: true))
+        #expect(EditorTool.dimension.isAvailable(in: .plan, buildingLocked: true))
+        model.selection = [room]
+        #expect(!model.deleteUnlocked([room]))
+        #expect(model.lastError?.contains("building is locked") == true)
+        model.setBuildingLocked(false)
+        drag(view, from: V2(500, 500))
+        #expect(model.project.room(room)?.points != before)
+    }
 }

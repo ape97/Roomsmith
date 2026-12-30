@@ -49,6 +49,7 @@ struct ContentView: View {
         }
         // A tool the layout cannot use (3D only) gives way to Select, whichever way it was switched on.
         .onChange(of: model.tool) { _, _ in fallBackToSelectIfToolUnavailable() }
+        .onChange(of: model.buildingLocked) { _, _ in fallBackToSelectIfToolUnavailable() }
         // Agent `view.set detach3D`: the same window actions as the View menu and the toolbar button.
         .onChange(of: model.sceneWindowRequest) { _, request in
             guard let request else { return }
@@ -112,7 +113,7 @@ struct ContentView: View {
     }
 
     private func fallBackToSelectIfToolUnavailable() {
-        if !model.tool.isAvailable(in: model.layout) { model.tool = .select }
+        if !model.tool.isAvailable(in: model.layout, buildingLocked: model.buildingLocked) { model.tool = .select }
     }
 
     // MARK: Toolbar
@@ -123,6 +124,9 @@ struct ContentView: View {
     @ToolbarContentBuilder private var toolbar: some CustomizableToolbarContent {
         ToolbarItem(id: "tools", placement: .principal) {
             ToolPicker()
+        }
+        ToolbarItem(id: "lockBuilding", placement: .primaryAction) {
+            BuildingLockButton()
         }
         ToolbarItem(id: "layout", placement: .primaryAction) {
             LayoutPicker()
@@ -188,11 +192,11 @@ struct ContentView: View {
 private struct ToolPicker: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let layout = model.layout
+        let layout = model.layout, buildingLocked = model.buildingLocked
         // Not a system Picker: its segments cannot be disabled one by one.
         HStack(spacing: 1) {
             ForEach(EditorTool.pickerTools) { t in
-                let enabled = t.isAvailable(in: layout)
+                let enabled = t.isAvailable(in: layout, buildingLocked: buildingLocked)
                 let selected = model.tool == t
                 Button { model.tool = t } label: {
                     Image(systemName: t.symbol)
@@ -205,7 +209,7 @@ private struct ToolPicker: View {
                 .buttonStyle(.plain)
                 .disabled(!enabled)
                 .opacity(enabled ? 1 : 0.35)
-                .help(t.help(in: layout))
+                .help(t.help(in: layout, buildingLocked: buildingLocked))
                 .accessibilityLabel(t.title)
                 .accessibilityIdentifier("toolPicker.\(t.rawValue)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -216,6 +220,19 @@ private struct ToolPicker: View {
         .help("Drawing tool")
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("toolPicker")
+    }
+}
+
+/// Master lock of the building (saved with the project). The same switch is in the Arrange menu and the settings.
+private struct BuildingLockButton: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        let locked = model.buildingLocked
+        Toggle(isOn: Binding(get: { locked }, set: { model.setBuildingLocked($0) })) {
+            Label("Lock Building", systemImage: locked ? "lock.fill" : "lock.open")
+        }
+        .help(AppModel.buildingLockHelp(locked))
+        .accessibilityIdentifier("lockBuildingButton")
     }
 }
 
@@ -298,6 +315,15 @@ struct StatusBar: View {
                 Text("x \(c.x)  y \(c.y) mm").monospacedDigit().foregroundStyle(.secondary)
             }
             if !model.selection.isEmpty { Text("\(model.selection.count) selected").foregroundStyle(.secondary) }
+            // Always visible, so the lock can be seen and switched even when the toolbar item was removed.
+            Button { model.setBuildingLocked(!model.buildingLocked) } label: {
+                Label(model.buildingLocked ? "Building locked" : "Building unlocked",
+                      systemImage: model.buildingLocked ? "lock.fill" : "lock.open")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(model.buildingLocked ? Color.accentColor : Color.secondary)
+            .help(AppModel.buildingLockHelp(model.buildingLocked))
+            .accessibilityIdentifier("statusBuildingLock")
             Text(model.activeLevel?.name ?? "").foregroundStyle(.secondary)
             Text("rev \(model.project.revision)").monospacedDigit().foregroundStyle(.secondary)
         }

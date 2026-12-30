@@ -46,6 +46,7 @@ extension PlanNSView {
         switch r.kind {
         case .room: poly(sc.rooms[r.index].polygon)
         case .wall: for piece in sc.walls[r.index].pieces { poly(piece) }
+        case .skirting: poly(sc.skirtings[r.index].polygon)
         case .opening:
             let o = sc.openings[r.index]
             poly([o.r0, o.r1, o.l1, o.l0])

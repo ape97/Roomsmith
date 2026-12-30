@@ -51,6 +51,7 @@ final class SceneRenderer {
     var levelInfo: [UUID: Level] = [:]
     var wallNodes: [UUID: WallNode] = [:]
     var roomNodes: [UUID: RoomNode] = [:]
+    var skirtingNodes: [UUID: SkirtingNode] = [:]
     var instNodes: [UUID: InstNode] = [:]
     /// Merged furniture meshes shared between instances (see `MergedMeshCache`).
     let mergedMeshes = MergedMeshCache()
@@ -274,7 +275,7 @@ final class SceneRenderer {
         let t0 = ContinuousClock.now
         let p = model.project
         for c in Array(contentRoot.children) { c.removeFromParent() }
-        levelRoots = [:]; levelInfo = [:]; wallNodes = [:]; roomNodes = [:]; instNodes = [:]
+        levelRoots = [:]; levelInfo = [:]; wallNodes = [:]; roomNodes = [:]; skirtingNodes = [:]; instNodes = [:]
         outlineCache = [:]; openingWall = [:]; animations = [:]
         pickIndex.invalidateAll()
         for level in p.levels {
@@ -287,6 +288,7 @@ final class SceneRenderer {
         for o in p.openings { openingWall[o.id] = o.wallId }
         for level in p.levels { syncWalls(levelId: level.id, only: nil) }
         for r in p.rooms { syncRoom(r.id) }
+        for s in p.skirtings { syncSkirting(s.id) }
         mergedMeshes.reset()
         let table = Self.instanceTable(p)
         for i in p.instances { syncInstance(i.id, force: true, instances: table) }
@@ -460,6 +462,32 @@ final class SceneRenderer {
         let p = model.project
         n.floor?.model?.materials = [materials.material(n.floorKey, tint: tint(for: id), project: p)]
         n.ceiling?.model?.materials = [materials.material(n.ceilingKey, tint: .none, project: p)]
+    }
+
+    // MARK: Skirting boards
+
+    func syncSkirting(_ id: UUID) {
+        let p = model.project
+        guard let s = p.skirting(id), let level = p.level(s.levelId), let levelRoot = levelRoots[s.levelId] else { removeSkirting(id); return }
+        let sig = SkirtingSignature(skirting: s, elevation: level.elevation)
+        if skirtingNodes[id]?.signature == sig { return }
+        removeSkirting(id)
+        let tile = Double(s.materialId.flatMap { p.material($0)?.textureTile } ?? 1000)
+        guard let b = SceneMeshes.resource(from: Meshes.skirting(s, baseZ: level.elevation), slotOf: { _ in 0 }, tile: { _ in tile }) else { return }
+        let e = ModelEntity(mesh: b.mesh, materials: [])
+        e.name = "skirting"
+        levelRoot.addChild(e)
+        skirtingNodes[id] = SkirtingNode(levelId: s.levelId, entity: e, signature: sig, key: .of(s.materialId, .wallDefault))
+        applySkirtingMaterials(id)
+    }
+
+    func removeSkirting(_ id: UUID) {
+        skirtingNodes.removeValue(forKey: id)?.entity.removeFromParent()
+    }
+
+    func applySkirtingMaterials(_ id: UUID) {
+        guard let n = skirtingNodes[id] else { return }
+        n.entity.model?.materials = [materials.material(n.key, tint: tint(for: id), project: model.project)]
     }
 
     // MARK: Furniture
@@ -748,6 +776,7 @@ final class SceneRenderer {
         materials.reset()
         for id in wallNodes.keys { applyWallMaterials(id) }
         for id in roomNodes.keys { applyRoomMaterials(id) }
+        for id in skirtingNodes.keys { applySkirtingMaterials(id) }
         let p = model.project
         let table = Self.instanceTable(p)
         for id in Array(instNodes.keys) { reskinInstance(id, project: p, instances: table) }
@@ -764,6 +793,7 @@ final class SceneRenderer {
             applyWallMaterials(id)
         }
         for (id, n) in roomNodes where hit(n.floorKey) || hit(n.ceilingKey) { applyRoomMaterials(id) }
+        for (id, n) in skirtingNodes where hit(n.key) { applySkirtingMaterials(id) }
         let hitInstances = Array(instNodes.filter { _, n in
             n.merged?.keys.contains(where: hit) == true || n.comps.values.contains(where: { hit($0.key) })
         }.keys)
@@ -813,13 +843,14 @@ final class SceneRenderer {
                           colliding: model.project.settings.collisionWarnings && colliding.contains(id))
     }
 
-    /// Re-applies the materials of the given objects (walls, rooms, openings, furniture).
+    /// Re-applies the materials of the given objects (walls, rooms, skirting boards, openings, furniture).
     func applyTints(_ ids: Set<UUID>) {
         var walls: Set<UUID> = []
         for id in ids {
             if instNodes[id] != nil { applyInstanceMaterials(id) }
             else if wallNodes[id] != nil { walls.insert(id) }
             else if roomNodes[id] != nil { applyRoomMaterials(id) }
+            else if skirtingNodes[id] != nil { applySkirtingMaterials(id) }
             else if let w = openingWall[id] { walls.insert(w) }
         }
         for w in walls { applyWallMaterials(w) }
@@ -922,6 +953,8 @@ final class SceneRenderer {
             if let w = p.wall(wid) { syncWalls(levelId: w.levelId, only: [wid]) }
         }
 
+        for c in cs.objects where c.kind == .skirting { syncSkirting(c.id) }
+
         // The draw rank of a room or rug depends on the other ones of its level (RenderLayering), so a changed one re-syncs the
         // unchanged ones too; their signature or move-only path keeps that cheap. Only rooms and flat pieces take part.
         var roomLevels: Set<UUID> = []
@@ -971,6 +1004,8 @@ final class SceneRenderer {
             applyTints(colliding)
             scheduleCollisions()
         }
+        // The building lock takes the gizmo off a selected wall or room (and gives it back).
+        if cs.settingsChanged, cs.objects.isEmpty { updateGizmo() }
         if cs.cameraChanged, p.camera != lastPersisted {
             camera.set(CameraRig(p.camera))
             adoptProjectCamera()

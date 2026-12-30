@@ -77,7 +77,8 @@ public enum SceneExport {
         return r.isEmpty ? fallback : r
     }
 
-    /// Exports visible levels (or exactly `levelId` when given): walls, opening frames, room floors/ceilings, visible furniture.
+    /// Exports visible levels (or exactly `levelId` when given): walls, opening frames, room floors/ceilings, skirting boards,
+    /// visible furniture.
     public static func obj(_ p: Project, levelId: UUID? = nil) -> (obj: String, mtl: String) {
         var w = Writer()
         w.obj = "# Roomsmith export, Y up, metres\nmtllib scene.mtl\n"
@@ -134,6 +135,9 @@ public enum SceneExport {
                 if room.showCeiling {
                     w.object("Ceiling_\(label)", Meshes.roomCeiling(room, z: level.elevation + level.height)) { _ in spec(room.ceilingMaterialId) }
                 }
+            }
+            for (i, s) in p.skirtings.filter({ $0.levelId == level.id }).enumerated() {
+                w.object("Skirting_\(i + 1)", Meshes.skirting(s, baseZ: level.elevation)) { _ in spec(s.materialId) }
             }
             for (i, inst) in p.instances.enumerated() where inst.levelId == level.id && inst.visible {
                 var mesh = MeshData()

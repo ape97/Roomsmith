@@ -14,6 +14,7 @@ struct InspectorWallView: View {
             let locked = p.isLocked(id)
             let length = MM(p.wallLength(w).rounded())
             Form {
+                BuildingLockHint()
                 Section("Wall") {
                     Group {
                         PointFields(title: "Start", point: w.start, unit: u) { v in
@@ -74,6 +75,48 @@ struct InspectorWallView: View {
     }
 }
 
+// MARK: Skirting board
+
+struct InspectorSkirtingView: View {
+    @Environment(AppModel.self) private var model
+    let id: UUID
+
+    var body: some View {
+        let p = model.project
+        if let s = p.skirting(id) {
+            let u = model.unit
+            let locked = p.isLocked(id)
+            Form {
+                BuildingLockHint()
+                Section("Skirting Board") {
+                    LabeledContent("Length") { Text(u.format(MM(Geo.distance(s.start, s.end).rounded()))).monospacedDigit() }
+                    Group {
+                        LabeledContent("Depth") {
+                            LengthField(title: "Skirting depth", value: s.depth, unit: u, range: 1 ... 200) { v in
+                                model.perform("Set Skirting Depth") { try $0.updateSkirting(id, depth: v) }
+                            }
+                        }
+                        LabeledContent("Height") {
+                            LengthField(title: "Skirting height", value: s.height, unit: u, range: 1 ... 1000) { v in
+                                model.perform("Set Skirting Height") { try $0.updateSkirting(id, height: v) }
+                            }
+                        }
+                    }
+                    .disabled(locked)
+                    LockToggle(id: id, locked: s.locked)
+                }
+                Section("Materials") {
+                    MaterialPicker(title: "Surface", materials: p.materials, selection: s.materialId) { m in
+                        model.perform("Set Skirting Material") { try $0.setMaterial([id], slot: .skirting, materialId: m) }
+                    }
+                }
+                .disabled(locked)
+            }
+            .formStyle(.grouped)
+        }
+    }
+}
+
 // MARK: Room
 
 struct InspectorRoomView: View {
@@ -84,13 +127,19 @@ struct InspectorRoomView: View {
         let p = model.project
         if let r = p.room(id) {
             let u = model.unit
+            let locked = p.isLocked(id)
             Form {
+                BuildingLockHint()
                 Section("Room") {
+                    Group {
                     LabeledContent("Name") { NameField(title: "Room name", value: r.name) { model.rename(id, to: $0) } }
                     LabeledContent("Area") { Text(LengthUnit.areaText(Geo.area(r.points))).monospacedDigit() }
                     LabeledContent("Perimeter") { Text(u.format(MM(Geo.perimeter(r.points).rounded()))).monospacedDigit() }
                     Toggle("Show floor", isOn: Binding(get: { r.showFloor }, set: { v in model.perform("Show Floor") { try $0.updateRoom(id, showFloor: v) } }))
                     Toggle("Show ceiling", isOn: Binding(get: { r.showCeiling }, set: { v in model.perform("Show Ceiling") { try $0.updateRoom(id, showCeiling: v) } }))
+                    }
+                    .disabled(locked)
+                    LockToggle(id: id, locked: r.locked)
                 }
                 Section("Materials") {
                     MaterialPicker(title: "Floor", materials: p.materials, selection: r.floorMaterialId) { m in
@@ -99,6 +148,13 @@ struct InspectorRoomView: View {
                     MaterialPicker(title: "Ceiling", materials: p.materials, selection: r.ceilingMaterialId) { m in
                         model.perform("Set Ceiling Material") { try $0.setMaterial([id], slot: .roomCeiling, materialId: m) }
                     }
+                }
+                .disabled(locked)
+                Section {
+                    Button("Add Skirting Boards") { model.addSkirtingBoards(room: id) }
+                        .controlSize(.small)
+                        .disabled(model.buildingLocked)
+                        .help("Put skirting boards around this room, leaving doors free")
                 }
                 Section("Points") {
                     ForEach(Array(r.points.enumerated()), id: \.offset) { index, pt in
@@ -117,6 +173,7 @@ struct InspectorRoomView: View {
                         .controlSize(.small)
                         .help("Insert a corner in the middle of the closing edge")
                 }
+                .disabled(locked)
             }
             .formStyle(.grouped)
         }
@@ -151,6 +208,7 @@ struct InspectorOpeningView: View {
             let locked = p.isLocked(id)
             let hasGlass = o.kind == .window || o.style == .glass || o.style == .sliding
             Form {
+                BuildingLockHint()
                 Section("Opening") {
                     Group {
                         Picker("Kind", selection: Binding(get: { o.kind }, set: { k in model.perform("Set Opening Kind") { try $0.updateOpening(id, kind: k) } })) {
@@ -165,6 +223,7 @@ struct InspectorOpeningView: View {
                         Toggle("Opens inward", isOn: Binding(get: { o.inward }, set: { v in model.perform("Set Opening Side") { try $0.updateOpening(id, inward: v) } }))
                     }
                     .disabled(locked)
+                    LockToggle(id: id, locked: o.locked)
                 }
                 if o.kind != .opening {
                 Section("Detail") {

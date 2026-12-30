@@ -11,11 +11,17 @@ public extension Project {
         try body(&self[keyPath: kp][i])
     }
 
-    /// True if the object, its group or its level is locked.
+    /// True for walls, rooms (floors), skirting boards and openings: the parts the master lock `settings.buildingLocked` protects.
+    func isBuildingPart(_ id: UUID) -> Bool { wall(id) != nil || room(id) != nil || skirting(id) != nil || opening(id) != nil }
+
+    /// True if the object, its group, its wall or its level is locked, or if it is part of a locked building.
     func isLocked(_ id: UUID) -> Bool {
+        if settings.buildingLocked, isBuildingPart(id) { return true }
         if let lid = levelId(of: id), level(lid)?.locked == true { return true }
         if let w = wall(id) { return w.locked }
-        if let o = opening(id) { return wall(o.wallId)?.locked ?? false }
+        if let r = room(id) { return r.locked }
+        if let s = skirting(id) { return s.locked }
+        if let o = opening(id) { return o.locked || (wall(o.wallId)?.locked ?? false) }
         if let i = instance(id) { return i.locked || (i.groupId.flatMap { group($0)?.locked } ?? false) }
         if let g = group(id) { return g.locked }
         return false
@@ -23,7 +29,13 @@ public extension Project {
 
     func ensureEditable(_ id: UUID) throws {
         if kind(of: id) == nil { throw CommandError(.notFound, "Object \(id.uuidString.lowercased()) does not exist", ids: [id]) }
+        if settings.buildingLocked, isBuildingPart(id) { throw CommandError.buildingLocked([id]) }
         if isLocked(id) { throw CommandError.locked(id) }
+    }
+
+    /// Throws while the master lock is on; for edits that add building parts or change the building as a whole.
+    func ensureBuildingUnlocked(_ ids: [UUID] = []) throws {
+        if settings.buildingLocked { throw CommandError.buildingLocked(ids) }
     }
 
     func ensureLevel(_ id: UUID) throws {
@@ -42,6 +54,7 @@ public extension Project {
 
     mutating func updateLevel(_ id: UUID, name: String? = nil, elevation: MM? = nil, height: MM? = nil,
                               visible: Bool? = nil, locked: Bool? = nil) throws {
+        if elevation != nil || height != nil { try ensureBuildingUnlocked([id]) }
         try modify(\.levels, id, "Level") { l in
             if let name { l.name = name }
             if let elevation { l.elevation = elevation }
@@ -56,6 +69,7 @@ public extension Project {
     @discardableResult
     mutating func addWall(levelId: UUID, start: P2, end: P2, thickness: MM? = nil, height: MM? = nil, id: UUID = UUID()) throws -> UUID {
         try ensureLevel(levelId)
+        try ensureBuildingUnlocked()
         walls.append(Wall(id: id, levelId: levelId, start: start, end: end,
                           thickness: thickness ?? settings.defaultWallThickness, height: height ?? settings.defaultWallHeight))
         return id
@@ -135,6 +149,7 @@ public extension Project {
     @discardableResult
     mutating func addRoom(levelId: UUID, name: String, points: [P2], id: UUID = UUID()) throws -> UUID {
         try ensureLevel(levelId)
+        try ensureBuildingUnlocked()
         rooms.append(Room(id: id, levelId: levelId, name: name, points: points))
         return id
     }
@@ -149,6 +164,33 @@ public extension Project {
             if let ceilingMaterialId { r.ceilingMaterialId = ceilingMaterialId }
             if let showFloor { r.showFloor = showFloor }
             if let showCeiling { r.showCeiling = showCeiling }
+        }
+    }
+
+    // MARK: Skirting boards
+
+    static let skirtingDepthRange: ClosedRange<MM> = 1 ... 200
+    static let skirtingHeightRange: ClosedRange<MM> = 1 ... 1000
+
+    /// Adds a skirting board; `start` → `end` is its back edge, the board lies on the left.
+    @discardableResult
+    mutating func addSkirting(levelId: UUID, start: P2, end: P2, depth: MM = 20, height: MM = 50, materialId: UUID? = nil,
+                              id: UUID = UUID()) throws -> UUID {
+        try ensureLevel(levelId)
+        try ensureBuildingUnlocked()
+        skirtings.append(Skirting(id: id, levelId: levelId, start: start, end: end, depth: depth, height: height, materialId: materialId))
+        return id
+    }
+
+    mutating func updateSkirting(_ id: UUID, start: P2? = nil, end: P2? = nil, depth: MM? = nil, height: MM? = nil,
+                                 materialId: UUID?? = nil) throws {
+        try ensureEditable(id)
+        try modify(\.skirtings, id, "Skirting board") { s in
+            if let start { s.start = start }
+            if let end { s.end = end }
+            if let depth { s.depth = depth }
+            if let height { s.height = height }
+            if let materialId { s.materialId = materialId }
         }
     }
 

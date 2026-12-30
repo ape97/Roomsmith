@@ -37,6 +37,8 @@ struct EditCommands: Commands {
             Button(allLocked ? "Unlock" : "Lock") { model.toggleLock(model.selectionIds) }
                 .keyboardShortcut("l", modifiers: .command)
                 .disabled(lockable.isEmpty)
+            Toggle("Lock Building", isOn: Binding(get: { model.buildingLocked }, set: { model.setBuildingLocked($0) }))
+                .keyboardShortcut("l", modifiers: [.command, .shift])
             Button(allHidden ? "Show" : "Hide") { model.toggleVisible(model.selectionIds) }
                 .disabled(hideable.isEmpty)
 

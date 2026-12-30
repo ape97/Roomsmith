@@ -19,7 +19,7 @@ public extension Project {
     // MARK: Rename
 
     /// Renames any object that has a name: level, room, opening, furniture, group, material, definition, product,
-    /// saved camera. Walls, dimensions, backgrounds and assets have no name.
+    /// saved camera. Walls, skirting boards, dimensions, backgrounds and assets have no name.
     mutating func renameObject(_ id: UUID, to raw: String) throws {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { throw CommandError.invalid("Name must not be empty", ids: [id]) }
@@ -170,7 +170,7 @@ public extension Project {
             case .wall: queue += openings.filter { $0.wallId == id }.map(\.id)
             case .level:
                 queue += walls.filter { $0.levelId == id }.map(\.id) + rooms.filter { $0.levelId == id }.map(\.id)
-                    + instances.filter { $0.levelId == id }.map(\.id) + groups.filter { $0.levelId == id }.map(\.id)
+                    + skirtings.filter { $0.levelId == id }.map(\.id) + instances.filter { $0.levelId == id }.map(\.id) + groups.filter { $0.levelId == id }.map(\.id)
                     + dimensions.filter { $0.levelId == id }.map(\.id) + backgrounds.filter { $0.levelId == id }.map(\.id)
             default: break
             }
@@ -192,6 +192,7 @@ public extension Project {
                 if r.floorMaterialId == id { add(r.id, .room, "floor material") }
                 if r.ceilingMaterialId == id { add(r.id, .room, "ceiling material") }
             }
+            for s in skirtings where s.materialId == id { add(s.id, .skirting, "material") }
             for o in openings where o.frameMaterialId == id { add(o.id, .opening, "frame material") }
             for i in instances where i.materialOverrides.values.contains(id) { add(i.id, .furniture, "material override") }
             for g in groups where g.configurations.contains(where: { $0.poses.values.contains { $0.materialOverrides?.values.contains(id) == true } }) {

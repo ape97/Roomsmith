@@ -23,13 +23,13 @@ extension PlanNSView {
 
     // MARK: Object hit test
 
-    /// Topmost object under a view point: opening, furniture/group, dimension, wall, smallest room.
+    /// Topmost object under a view point: opening, furniture/group, dimension, skirting board, wall, smallest room.
     func hitObject(at pt: CGPoint) -> UUID? {
         let sc = baseScene
         let m = vp.model(pt)
         let tol = vp.mm(6)
         let lo = m - V2(tol, tol), hi = m + V2(tol, tol)
-        var opening: UUID?, foot: UUID?, dim: UUID?, wall: UUID?
+        var opening: UUID?, foot: UUID?, dim: UUID?, skirting: UUID?, wall: UUID?
         var room: (id: UUID, area: Double)?
         for i in sc.query(lo: lo, hi: hi).reversed() {
             let r = sc.refs[i]
@@ -52,6 +52,14 @@ extension PlanNSView {
                 let dist = min(Geo.pointSegment(m, d.a2, d.b2).distance, Geo.pointSegment(m, d.a, d.a2).distance,
                                Geo.pointSegment(m, d.b, d.b2).distance)
                 if dist <= tol { dim = r.id }
+            case .skirting:
+                guard skirting == nil else { continue }
+                let poly = sc.skirtings[r.index].polygon
+                // Half the usual tolerance, like furniture, so the wall behind stays easy to hit.
+                if Geo.contains(poly, m)
+                    || poly.indices.contains(where: { Geo.pointSegment(m, poly[$0], poly[($0 + 1) % poly.count]).distance <= tol / 2 }) {
+                    skirting = r.id
+                }
             case .wall:
                 guard wall == nil else { continue }
                 let w = sc.walls[r.index]
@@ -63,14 +71,14 @@ extension PlanNSView {
                 continue
             }
         }
-        return opening ?? foot ?? dim ?? wall ?? room?.id
+        return opening ?? foot ?? dim ?? skirting ?? wall ?? room?.id
     }
 
     // MARK: Handles
 
     /// Handles of a single selected object, in model coordinates.
     func handles(for id: UUID, in sc: PlanScene) -> [(PlanHandle, V2)] {
-        guard let ref = sc.byId[id] else { return [] }
+        guard let ref = sc.byId[id], model.isMovable(id) else { return [] }
         switch ref.kind {
         case .wall:
             let w = sc.walls[ref.index].wall
@@ -86,7 +94,7 @@ extension PlanNSView {
             return [(.rotate(id), rotateHandlePoint(f.rect))]
         case .group:
             return [(.rotate(id), rotateHandlePoint(sc.groups[ref.index].rect))]
-        case .opening:
+        case .opening, .skirting:
             return []
         }
     }
@@ -117,7 +125,9 @@ extension PlanNSView {
 
     // MARK: Rectangle selection
 
+    /// Everything in the rectangle; a locked building stays out, so the rectangle picks up furniture only.
     func objects(inLo lo: V2, hi: V2) -> [UUID] {
+        let buildingLocked = project.settings.buildingLocked
         let sc = baseScene
         var out: [UUID] = []
         var seen = Set<UUID>()
@@ -127,12 +137,16 @@ extension PlanNSView {
         var openingIds: [(UUID, UUID)] = []
         for i in sc.query(lo: lo, hi: hi) {
             let r = sc.refs[i]
+            if buildingLocked, r.kind == .room || r.kind == .wall || r.kind == .skirting || r.kind == .opening { continue }
             switch r.kind {
             case .room:
                 if r.lo.x >= lo.x, r.lo.y >= lo.y, r.hi.x <= hi.x, r.hi.y <= hi.y { add(r.id) }
             case .wall:
                 let w = sc.walls[r.index].wall
                 if Self.segmentHitsRect(w.start.v, w.end.v, lo, hi) { add(r.id); wallsSelected.insert(r.id) }
+            case .skirting:
+                let s = sc.skirtings[r.index].skirting
+                if Self.segmentHitsRect(s.start.v, s.end.v, lo, hi) { add(r.id) }
             case .opening:
                 openingIds.append((r.id, sc.openings[r.index].opening.wallId))
             case .foot:

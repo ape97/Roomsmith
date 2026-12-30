@@ -67,7 +67,7 @@ struct ExportOptionsView: View {
 @MainActor
 enum ExportActions {
     static func canExport(_ p: Project) -> Bool {
-        !p.walls.isEmpty || !p.rooms.isEmpty || !p.instances.isEmpty
+        !p.walls.isEmpty || !p.rooms.isEmpty || !p.skirtings.isEmpty || !p.instances.isEmpty
     }
 
     /// Where to write `name`: the save panel, or under test mode `$ROOMSMITH_EXPORT_DIR/name` (no dialog).

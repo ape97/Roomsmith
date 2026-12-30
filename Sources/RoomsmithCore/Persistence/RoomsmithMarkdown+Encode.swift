@@ -24,18 +24,28 @@ public enum RoomsmithMarkdown {
         }
         w.blank()
 
-        w.section("Rooms", ["id", "level", "name", "points", "floorMaterial", "ceilingMaterial", "showFloor", "showCeiling", "rev"])
+        w.section("Rooms", ["id", "level", "name", "points", "floorMaterial", "ceilingMaterial", "showFloor", "showCeiling", "locked", "rev"])
         for r in p.rooms {
             w.row([MD.f(r.id), MD.f(r.levelId), MD.esc(r.name), r.points.map { MD.f($0) }.joined(separator: "; "),
-                   MD.f(r.floorMaterialId), MD.f(r.ceilingMaterialId), MD.f(r.showFloor), MD.f(r.showCeiling), "\(r.rev)"])
+                   MD.f(r.floorMaterialId), MD.f(r.ceilingMaterialId), MD.f(r.showFloor), MD.f(r.showCeiling), MD.f(r.locked), "\(r.rev)"])
         }
         w.blank()
 
-        w.section("Openings", ["id", "wall", "kind", "name", "offset", "width", "height", "sill", "flipped", "inward", "frameMaterial", "style", "handle", "frameWidth", "mullionCols", "mullionRows", "glass", "rev"])
+        // Written only when there are boards, so files without them stay as before.
+        if !p.skirtings.isEmpty {
+            w.section("Skirtings", ["id", "level", "start", "end", "depth", "height", "material", "locked", "rev"])
+            for s in p.skirtings {
+                w.row([MD.f(s.id), MD.f(s.levelId), MD.f(s.start), MD.f(s.end), "\(s.depth)", "\(s.height)",
+                       MD.f(s.materialId), MD.f(s.locked), "\(s.rev)"])
+            }
+            w.blank()
+        }
+
+        w.section("Openings", ["id", "wall", "kind", "name", "offset", "width", "height", "sill", "flipped", "inward", "frameMaterial", "style", "handle", "frameWidth", "mullionCols", "mullionRows", "glass", "locked", "rev"])
         for o in p.openings {
             w.row([MD.f(o.id), MD.f(o.wallId), o.kind.rawValue, MD.esc(o.name), "\(o.offset)", "\(o.width)", "\(o.height)",
                    "\(o.sill)", MD.f(o.flipped), MD.f(o.inward), MD.f(o.frameMaterialId), o.style.rawValue, o.handle.rawValue,
-                   "\(o.frameWidth)", "\(o.mullionCols)", "\(o.mullionRows)", o.glassType.rawValue, "\(o.rev)"])
+                   "\(o.frameWidth)", "\(o.mullionCols)", "\(o.mullionRows)", o.glassType.rawValue, MD.f(o.locked), "\(o.rev)"])
         }
         w.blank()
 
@@ -152,6 +162,7 @@ struct MDWriter {
         bullet("collisionWarnings", MD.f(s.collisionWarnings))
         bullet("defaultWallThickness", "\(s.defaultWallThickness)")
         bullet("defaultWallHeight", "\(s.defaultWallHeight)")
+        bullet("buildingLocked", MD.f(s.buildingLocked))
         let l = s.lighting
         bullet("lighting.northDeg", MD.f(l.northDeg))
         bullet("lighting.dayOfYear", "\(l.dayOfYear)")

@@ -78,6 +78,14 @@ public enum Validator {
             if !Geo.isSimplePolygon(r.points) { throw CommandError.invalid("The room outline must not cross itself", ids: [r.id]) }
             try mat(r.floorMaterialId, r.id); try mat(r.ceilingMaterialId, r.id)
         }
+        for s in p.skirtings where changed.contains(s.id) {
+            try level(s.levelId, s.id)
+            try coord(s.start.isInRange && s.end.isInRange, s.id)
+            if s.start == s.end { throw CommandError.invalid("A skirting board needs two different end points", ids: [s.id]) }
+            if !Project.skirtingDepthRange.contains(s.depth) { throw CommandError.range("Skirting depth must be 1 to 200 mm", ids: [s.id]) }
+            if !Project.skirtingHeightRange.contains(s.height) { throw CommandError.range("Skirting height must be 1 to 1000 mm", ids: [s.id]) }
+            try mat(s.materialId, s.id)
+        }
         for d in p.dimensions where changed.contains(d.id) {
             try level(d.levelId, d.id)
             try coord(d.a.isInRange && d.b.isInRange && d.offset.magnitude <= coordinateLimit.magnitude, d.id)

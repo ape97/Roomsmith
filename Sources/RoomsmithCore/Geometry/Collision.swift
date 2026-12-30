@@ -347,6 +347,12 @@ private final class Engine {
         issues[k] = depth
     }
 
+    /// A piece standing on the floor inside a skirting board; one that hangs above the board is fine.
+    func checkSkirting(_ it: FootItem, _ s: Skirting) {
+        guard !it.free, it.z0 < Double(s.height), it.z1 > 0, let d = it.depth(into: s.polygon) else { return }
+        record(.furnitureWall, it.id, s.id, d)
+    }
+
     func checkWall(_ it: FootItem, _ info: WallInfo) {
         guard !it.free, boxesOverlap(it.lo, it.hi, info.lo, info.hi) else { return }
         let w = info.wall
@@ -441,6 +447,11 @@ private final class Engine {
         for o in p.openings where o.kind == .door { swingPad = max(swingPad, Double(o.width)) }
         let maxThick = Double(levelWalls.map(\.thickness).max() ?? 0)
         let pad = V2(repeating: swingPad + maxThick)
+        for s in p.skirtings where s.levelId == levelId && s.start != s.end {
+            for ri in recs.indices where only.map({ $0.contains(s.id) || $0.contains(p.instances[recs[ri]].id) }) ?? true {
+                checkSkirting(item(ri), s)
+            }
+        }
 
         if let only {
             runPartial(only, levelWalls: levelWalls, openings: openings, pad: pad, mitrePad: 2 * maxThick)
@@ -542,6 +553,10 @@ extension CollisionChecker {
             for part in it.parts {
                 out.append(ContactObstacle(polygon: part.outline, z0: it.z0, z1: it.z1, id: it.id, swings: part.swings))
             }
+        }
+
+        for s in p.skirtings where s.levelId == levelId && s.start != s.end {
+            out.append(ContactObstacle(polygon: s.polygon, z0: 0, z1: Double(s.height), id: s.id, front: s.front))
         }
 
         let openings = e.openingsByWall()

@@ -27,12 +27,15 @@ public struct ContactObstacle: Sendable, Equatable {
     public var id: UUID?
     /// A swinging part of a piece in a moving state (open door).
     public var swings: Bool
+    /// Set for a thin strip in front of a wall (skirting board): the unit normal of its front face. A piece that starts
+    /// flush at the wall, so inside the strip, is pushed out to this face instead of passing through.
+    public var front: V2?
     var lo: V2
     var hi: V2
     var normals: [V2]
 
-    public init(polygon: [V2], z0: Double, z1: Double, id: UUID? = nil, swings: Bool = false) {
-        self.polygon = polygon; self.z0 = z0; self.z1 = z1; self.id = id; self.swings = swings
+    public init(polygon: [V2], z0: Double, z1: Double, id: UUID? = nil, swings: Bool = false, front: V2? = nil) {
+        self.polygon = polygon; self.z0 = z0; self.z1 = z1; self.id = id; self.swings = swings; self.front = front
         var lo = polygon.first ?? V2(0, 0), hi = lo
         for q in polygon.dropFirst() { lo = simd_min(lo, q); hi = simd_max(hi, q) }
         self.lo = lo; self.hi = hi
@@ -110,7 +113,8 @@ public enum MoveContact {
     /// - A piece that ends up within `tolerance` of a face, side by side, is pulled flush onto it.
     /// - Pushing further than `breakThrough` mm beyond the touching position goes through: the obstacle is ignored
     ///   and the piece follows `raw`. This is stateless; pulling back below the threshold snaps again.
-    /// - Obstacles that already overlap the start position by more than the collision margin never block.
+    /// - Obstacles that already overlap the start position by more than the collision margin never block. The exception
+    ///   is a strip with a `front` (skirting board): the piece is first pushed out to its front face (`pushOut`).
     /// - With `axis` the movement stays on that line (gizmo): faces whose normal is perpendicular to it neither
     ///   stop nor attract, and the result is always `t * axis`. `slide` is off then.
     public static func resolve(moving: [ContactBody], raw: V2, obstacles: [ContactObstacle], tolerance: Double,
@@ -125,9 +129,63 @@ public enum MoveContact {
         guard !moving.isEmpty, !obstacles.isEmpty, simd_length(rawV) > 1e-9 else {
             return ContactResult(delta: rounded(rawV), contact: false, guides: [])
         }
-        var solver = Solver(moving: moving, raw: rawV, obstacles: obstacles, tolerance: tolerance, breakThrough: breakThrough,
-                            slide: slide && ax == nil, axis: ax)
-        return solver.run(rounded: rounded)
+        guard let e = pushOut(moving, obstacles: obstacles, axis: ax) else {
+            var solver = Solver(moving: moving, raw: rawV, obstacles: obstacles, tolerance: tolerance, breakThrough: breakThrough,
+                                slide: slide && ax == nil, axis: ax)
+            return solver.run(rounded: rounded)
+        }
+        var solver = Solver(moving: moving.map { shifted($0, by: e) }, raw: rawV - e, obstacles: obstacles, tolerance: tolerance,
+                            breakThrough: breakThrough, slide: slide && ax == nil, axis: ax)
+        solver.origin = e
+        var res = solver.run(rounded: { rounded($0 + e) - e })
+        res.delta = rounded(res.delta + e)
+        return res
+    }
+
+    private static func shifted(_ b: ContactBody, by e: V2) -> ContactBody {
+        var b = b
+        b.rect.center += e
+        b.polygon = b.polygon?.map { $0 + e }
+        return b
+    }
+
+    /// The smallest shift that brings pieces standing inside skirting boards to the front of them (in a room corner to
+    /// both fronts). nil: nothing to do, or the shift is not possible (pieces wedged between two boards, a push into
+    /// something else, or, with `axis`, a push off that line); the boards then do not block, like any other overlap.
+    static func pushOut(_ moving: [ContactBody], obstacles: [ContactObstacle], axis: V2?) -> V2? {
+        let outlines = moving.map { $0.polygon ?? $0.rect.corners }
+        func meets(_ i: Int, _ o: ContactObstacle) -> Bool { moving[i].z0 < o.z1 && o.z0 < moving[i].z1 }
+        /// How far the piece still reaches behind the front face.
+        func behind(_ i: Int, _ o: ContactObstacle, _ f: V2, _ e: V2) -> Double {
+            range(o.polygon, f, offset: 0).1 - range(outlines[i], f, offset: simd_dot(e, f)).0
+        }
+        var strips: [(body: Int, obstacle: ContactObstacle, front: V2)] = []
+        for o in obstacles {
+            guard let f = o.front else { continue }
+            let (b0, b1) = range(o.polygon, f, offset: 0)
+            for i in moving.indices where meets(i, o) && penetration(outlines[i], o.polygon) != nil {
+                // Deeper than the board: the piece was pushed into the wall on purpose.
+                if behind(i, o, f, V2(0, 0)) <= b1 - b0 + 1 { strips.append((i, o, f)) }
+            }
+        }
+        guard !strips.isEmpty else { return nil }
+        var e = V2(0, 0)
+        for _ in 0..<16 {
+            var moved = false
+            for s in strips {
+                let d = behind(s.body, s.obstacle, s.front, e)
+                if d > touch { e += s.front * d; moved = true }
+            }
+            if !moved { break }
+        }
+        guard strips.allSatisfy({ behind($0.body, $0.obstacle, $0.front, e) <= margin }) else { return nil }
+        if let axis, abs(axis.x * e.y - axis.y * e.x) > touch { return nil }
+        for o in obstacles {
+            for i in moving.indices where meets(i, o) && !(moving[i].swings && o.swings) {
+                if penetration(outlines[i].map { $0 + e }, o.polygon) != nil, penetration(outlines[i], o.polygon) == nil { return nil }
+            }
+        }
+        return e
     }
 
     // MARK: Solver
@@ -171,6 +229,8 @@ public enum MoveContact {
         var axis: V2?
         var ignored = Set<Int>()
         var disp = V2(0, 0)
+        /// Shift already contained in the bodies; whole millimetres count from the position before it.
+        var origin = V2(0, 0)
         var contacts: [(pair: Int, n: V2, fromObstacle: Bool)] = []
 
         init(moving: [ContactBody], raw: V2, obstacles: [ContactObstacle], tolerance: Double, breakThrough: Double,
@@ -293,7 +353,10 @@ public enum MoveContact {
                 for h in hits {
                     // How far the wanted end position lies behind the touching plane.
                     let touching = disp + rem * h.t
-                    if -simd_dot(raw - touching, h.n) > breakThrough { ignored.insert(h.pair); continue }
+                    // A skirting board gives way together with the wall behind it, never on its own.
+                    let o = obstacles[pairs[h.pair].obstacle]
+                    let strip = o.front.map { f in let (a, b) = MoveContact.range(o.polygon, f, offset: 0); return b - a } ?? 0
+                    if -simd_dot(raw - touching, h.n) > breakThrough + strip { ignored.insert(h.pair); continue }
                     chosen = h
                     break
                 }
@@ -372,10 +435,13 @@ public enum MoveContact {
             guard penetrates(plain) else { return plain }
             var candidates: [V2] = []
             if let ax = axis {
-                let t = simd_dot(u, ax)
-                candidates = [ax * t.rounded(.down), ax * t.rounded(.up)]
+                let t = simd_dot(u + origin, ax)
+                candidates = [ax * t.rounded(.down) - origin, ax * t.rounded(.up) - origin]
             } else {
-                for x in [u.x.rounded(.down), u.x.rounded(.up)] { for y in [u.y.rounded(.down), u.y.rounded(.up)] { candidates.append(V2(x, y)) } }
+                let w = u + origin
+                for x in [w.x.rounded(.down), w.x.rounded(.up)] {
+                    for y in [w.y.rounded(.down), w.y.rounded(.up)] { candidates.append(V2(x, y) - origin) }
+                }
             }
             candidates.sort { simd_length_squared($0 - u) < simd_length_squared($1 - u) }
             return candidates.first { !penetrates($0) } ?? plain

@@ -4,6 +4,7 @@ public extension Project {
     func level(_ id: UUID) -> Level? { levels.first { $0.id == id } }
     func wall(_ id: UUID) -> Wall? { walls.first { $0.id == id } }
     func room(_ id: UUID) -> Room? { rooms.first { $0.id == id } }
+    func skirting(_ id: UUID) -> Skirting? { skirtings.first { $0.id == id } }
     func opening(_ id: UUID) -> Opening? { openings.first { $0.id == id } }
     func dimension(_ id: UUID) -> Dimension? { dimensions.first { $0.id == id } }
     func material(_ id: UUID) -> Material? { materials.first { $0.id == id } }
@@ -20,6 +21,7 @@ public extension Project {
         if instances.contains(where: { $0.id == id }) { return .furniture }
         if walls.contains(where: { $0.id == id }) { return .wall }
         if rooms.contains(where: { $0.id == id }) { return .room }
+        if skirtings.contains(where: { $0.id == id }) { return .skirting }
         if openings.contains(where: { $0.id == id }) { return .opening }
         if groups.contains(where: { $0.id == id }) { return .group }
         if dimensions.contains(where: { $0.id == id }) { return .dimension }
@@ -39,6 +41,7 @@ public extension Project {
         case .level: level(id)?.rev
         case .wall: wall(id)?.rev
         case .room: room(id)?.rev
+        case .skirting: skirting(id)?.rev
         case .opening: opening(id)?.rev
         case .dimension: dimension(id)?.rev
         case .furniture: instance(id)?.rev
@@ -53,11 +56,12 @@ public extension Project {
         }
     }
 
-    /// Level an object lives on (walls, rooms, openings via their wall, furniture, groups, dimensions, backgrounds).
+    /// Level an object lives on (walls, rooms, skirting boards, openings via their wall, furniture, groups, dimensions, backgrounds).
     func levelId(of id: UUID) -> UUID? {
         if let x = instance(id) { return x.levelId }
         if let x = wall(id) { return x.levelId }
         if let x = room(id) { return x.levelId }
+        if let x = skirting(id) { return x.levelId }
         if let x = opening(id) { return wall(x.wallId)?.levelId }
         if let x = group(id) { return x.levelId }
         if let x = dimension(id) { return x.levelId }
@@ -74,6 +78,7 @@ public extension Project {
         if let x = level(id) { return x.name }
         if let x = opening(id) { return x.name.isEmpty ? x.kind.rawValue.capitalized : x.name }
         if wall(id) != nil { return "Wall" }
+        if skirting(id) != nil { return "Skirting Board" }
         if dimension(id) != nil { return "Dimension" }
         if let x = material(id) { return x.name }
         if let x = definition(id) { return x.name }
@@ -92,7 +97,7 @@ public extension Project {
 
     /// All ids in the project (for uniqueness checks).
     var allIds: [UUID] {
-        levels.map(\.id) + walls.map(\.id) + rooms.map(\.id) + openings.map(\.id) + dimensions.map(\.id)
+        levels.map(\.id) + walls.map(\.id) + rooms.map(\.id) + skirtings.map(\.id) + openings.map(\.id) + dimensions.map(\.id)
             + materials.map(\.id) + definitions.map(\.id) + instances.map(\.id) + groups.map(\.id)
             + products.map(\.id) + assets.map(\.id) + backgrounds.map(\.id) + cameras.map(\.id)
     }

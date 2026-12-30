@@ -24,6 +24,11 @@ struct RoomSignature: Equatable {
     var rank: Int
 }
 
+struct SkirtingSignature: Equatable {
+    var skirting: Skirting
+    var elevation: MM
+}
+
 @MainActor
 final class FrameNode {
     let entity: ModelEntity
@@ -93,6 +98,17 @@ final class RoomNode {
     var ceilingKey: MatKey
     init(levelId: UUID, signature: RoomSignature, floorKey: MatKey, ceilingKey: MatKey) {
         self.levelId = levelId; self.signature = signature; self.floorKey = floorKey; self.ceilingKey = ceilingKey
+    }
+}
+
+@MainActor
+final class SkirtingNode {
+    let levelId: UUID
+    let entity: ModelEntity
+    let signature: SkirtingSignature
+    let key: MatKey
+    init(levelId: UUID, entity: ModelEntity, signature: SkirtingSignature, key: MatKey) {
+        self.levelId = levelId; self.entity = entity; self.signature = signature; self.key = key
     }
 }
 

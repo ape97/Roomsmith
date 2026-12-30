@@ -84,11 +84,11 @@ private func boxDefinition(name: String = "Test box") -> JSONValue {
 
 @MainActor
 struct ToolRegistryTests {
-    @Test func exposesAll120ToolsInFamilies() async {
+    @Test func exposesAll122ToolsInFamilies() async {
         let rig = Rig()
         let names = rig.registry.descriptors.map(\.name)
-        #expect(names.count == 120)
-        #expect(Set(names).count == 120)
+        #expect(names.count == 122)
+        #expect(Set(names).count == 122)
         let expected: [String: [String]] = [
             "app": ["get_capabilities", "get_active_project", "list_tools", "subscribe_changes", "batch"],
             "project": ["get_summary", "save", "get_scene_snapshot", "update_settings", "new", "open", "save_as"],
@@ -97,7 +97,7 @@ struct ToolRegistryTests {
             "scene": ["list_objects", "get_object", "select_objects", "create_object", "move_objects", "rotate_objects", "set_material",
                       "group_objects", "ungroup_objects", "delete_objects", "duplicate_objects", "set_locked", "set_visible", "check_collisions",
                       "rename_object", "align_objects", "transfer_objects"],
-            "geometry": ["create_wall", "update_wall", "split_wall", "create_room", "update_room", "add_opening", "update_opening",
+            "geometry": ["create_wall", "update_wall", "split_wall", "create_room", "update_room", "add_skirting", "update_skirting", "add_opening", "update_opening",
                          "create_dimension", "create_level", "measure_distance", "update_level", "update_dimension", "create_room_from_walls", "dimension_chain"],
             "catalog": ["create_product", "update_product", "search_products", "link_product", "list_builtin", "insert_builtin", "import_model"],
             "furniture": ["create_definition", "list_definitions", "create_instance", "update_instance", "define_state", "activate_state",
@@ -117,7 +117,7 @@ struct ToolRegistryTests {
         for (family, tools) in expected {
             for t in tools { #expect(names.contains("\(family).\(t)"), "missing \(family).\(t)") }
         }
-        #expect(expected.values.map(\.count).reduce(0, +) == 120)
+        #expect(expected.values.map(\.count).reduce(0, +) == 122)
     }
 
     @Test func descriptorsHaveSchemasAndReadOnlyFlags() async {
@@ -150,14 +150,14 @@ struct ToolRegistryTests {
         let rig = Rig()
         let result = await rig.ok(agentListToolsName)
         let decoded = try result.decode([ToolDescriptor].self)
-        #expect(decoded.count == 120)
+        #expect(decoded.count == 122)
         #expect(decoded.map(\.name) == rig.registry.descriptors.map(\.name))
     }
 
     @Test func capabilitiesAndActiveProject() async {
         let rig = Rig()
         let caps = await rig.ok("app.get_capabilities")
-        #expect(caps["toolCount"]?.int64Value == 120)
+        #expect(caps["toolCount"]?.int64Value == 122)
         #expect(caps["writeEnabled"]?.boolValue == true)
         #expect(caps["appVersion"]?.stringValue == "test")
         let active = await rig.ok("app.get_active_project")
@@ -830,7 +830,7 @@ struct ToolSocketTests {
 
         let client = AgentSocketClient(socketPath: path, token: "secret-token", clientId: "socket-test")
         let tools = try await client.call(agentListToolsName)
-        #expect(try tools.decode([ToolDescriptor].self).count == 120)
+        #expect(try tools.decode([ToolDescriptor].self).count == 122)
 
         let created = try await client.call("geometry.create_wall", arguments: ["start": xy(0, 0), "end": xy(2500, 0)])
         #expect(created["committed"]?.boolValue == true)
@@ -1007,5 +1007,33 @@ struct DetailToolTests {
         // Undo restores the wood parquet.
         try rig.store.undo()
         #expect(rig.store.project.material(UUID(uuidString: id)!)?.pattern == .wood)
+    }
+}
+
+@Suite struct SkirtingToolTests {
+    @MainActor @Test func rejectsInvalidBoards() async {
+        let rig = Rig()
+        for args: JSONValue in [
+            ["start": xy(0, 0), "end": xy(0, 0)],
+            ["start": xy(0, 0), "end": xy(900, 0), "depthMm": 201],
+            ["start": xy(0, 0), "end": xy(900, 0), "heightMm": 0],
+        ] {
+            #expect(await rig.errorCode("geometry.add_skirting", args) != nil)
+        }
+    }
+
+    @MainActor @Test func agentTools() async throws {
+        let rig = Rig()
+        let room = await rig.id("geometry.create_room", ["name": "Hall", "points": [xy(0, 0), xy(4000, 0), xy(4000, 3000), xy(0, 3000)]])
+        let added = await rig.ok("geometry.add_skirting", ["roomId": .string(room)])
+        #expect(added["ids"]?.arrayValue?.count == 4)
+        #expect(await rig.errorCode("geometry.add_skirting", ["roomId": .string(room)]) == AgentError.invalidArgument)
+        let one = await rig.id("geometry.add_skirting", ["start": xy(0, 5000), "end": xy(1000, 5000), "heightMm": 80])
+        _ = await rig.ok("geometry.update_skirting", ["id": .string(one), "depthMm": 25])
+        let listed = await rig.ok("scene.list_objects", ["kind": "skirting"])
+        let rows = listed["items"]?.arrayValue ?? []
+        #expect(rows.count == 5)
+        #expect(rows.contains { $0["heightMm"]?.int64Value == 80 && $0["depthMm"]?.int64Value == 25 })
+        _ = await rig.ok("geometry.measure_distance", ["from": ["id": .string(one)], "to": xy(0, 0)])
     }
 }

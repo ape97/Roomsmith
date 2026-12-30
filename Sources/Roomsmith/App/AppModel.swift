@@ -24,16 +24,27 @@ public enum EditorTool: String, CaseIterable, Identifiable, Sendable {
 
     /// Whether the tool does anything in the given layout. The 3D view only selects, looks (Hand) and measures;
     /// drawing and dimensioning tools work on the plan. Plan and split layouts offer every tool.
-    public func isAvailable(in layout: ViewLayout) -> Bool {
-        switch layout {
+    /// Tools that change the building are off while it is locked.
+    public func isAvailable(in layout: ViewLayout, buildingLocked: Bool = false) -> Bool {
+        if buildingLocked, changesBuilding { return false }
+        return switch layout {
         case .plan, .split: true
         case .scene: self == .select || self == .hand || self == .measure
         }
     }
 
-    /// Tooltip of the tool; says why it is greyed out when it is not available in the layout.
-    public func help(in layout: ViewLayout) -> String {
-        isAvailable(in: layout) ? title : "\(title) – available in the plan view"
+    /// Draws walls, floors, doors, windows or openings.
+    public var changesBuilding: Bool {
+        switch self {
+        case .wall, .room, .door, .window, .opening: true
+        case .select, .hand, .dimension, .measure, .calibrate: false
+        }
+    }
+
+    /// Tooltip of the tool; says why it is greyed out when it is not available.
+    public func help(in layout: ViewLayout, buildingLocked: Bool = false) -> String {
+        if buildingLocked, changesBuilding { return "\(title) – the building is locked" }
+        return isAvailable(in: layout) ? title : "\(title) – available in the plan view"
     }
 
     /// The tools shown in the toolbar (calibrating the background scale starts from the inspector or the File menu).

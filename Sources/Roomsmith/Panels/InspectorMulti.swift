@@ -30,7 +30,8 @@ struct InspectorMultiView: View {
                 LabeledContent("Δz") { PendingLengthField(title: "Move z", text: $dzText, unit: u) }
                 Button("Move") {
                     guard let d = move else { return }
-                    if model.perform("Move", { try $0.moveObjects(ids, by: d) }) { dxText = "0"; dyText = "0"; dzText = "0" }
+                    let free = model.movableIds(ids)
+                    if model.perform("Move", { try $0.moveObjects(free.isEmpty ? ids : free, by: d) }) { dxText = "0"; dyText = "0"; dzText = "0" }
                 }
                 .controlSize(.small)
                 .disabled(move == nil || move == P3.zero)
@@ -97,8 +98,10 @@ struct InspectorMultiView: View {
         case .top: target = items.map { $0.1.hi.y }.max()!
         case .bottom: target = items.map { $0.1.lo.y }.min()!
         }
+        let free = Set(model.movableIds(items.map(\.0)))
         model.perform("Align") { proj in
-            for (id, b) in items {
+            // Locked objects still count as the line to align to, they just stay where they are.
+            for (id, b) in items where free.isEmpty || free.contains(id) {
                 let d: P3
                 switch edge {
                 case .left: d = P3(target - b.lo.x, 0, 0)

@@ -2,7 +2,7 @@ import Foundation
 
 /// Where a material is applied.
 public enum MaterialSlot: Sendable, Hashable {
-    case wallLeft, wallRight, wallBoth, roomFloor, roomCeiling, openingFrame, allComponents
+    case wallLeft, wallRight, wallBoth, roomFloor, roomCeiling, skirting, openingFrame, allComponents
     case component(UUID)
 
     /// Parses "wallLeft", "wall_left", "component:<uuid>" etc.
@@ -14,6 +14,7 @@ public enum MaterialSlot: Sendable, Hashable {
         case "wallboth", "wall", "both": self = .wallBoth
         case "roomfloor", "floor": self = .roomFloor
         case "roomceiling", "ceiling": self = .roomCeiling
+        case "skirting": self = .skirting
         case "openingframe", "frame": self = .openingFrame
         case "allcomponents", "all", "furniture": self = .allComponents
         default:
@@ -33,6 +34,7 @@ public extension Project {
         if let i = instance(id) { return [i.position.xy] }
         if let w = wall(id) { return [w.start, w.end] }
         if let r = room(id) { return r.points }
+        if let s = skirting(id) { return [s.start, s.end] }
         if let d = dimension(id) { return [d.a, d.b] }
         if let g = group(id) { return g.memberIds.compactMap { instance($0)?.position.xy } }
         if let o = opening(id), let w = wall(o.wallId) {
@@ -80,6 +82,8 @@ public extension Project {
                 try modify(\.walls, id, "Wall") { $0.start = $0.start + d.xy; $0.end = $0.end + d.xy }
             case .room:
                 try modify(\.rooms, id, "Room") { $0.points = $0.points.map { $0 + d.xy } }
+            case .skirting:
+                try modify(\.skirtings, id, "Skirting board") { $0.start = $0.start + d.xy; $0.end = $0.end + d.xy }
             case .dimension:
                 try modify(\.dimensions, id, "Dimension") { $0.a = $0.a + d.xy; $0.b = $0.b + d.xy }
             case .background:
@@ -90,6 +94,7 @@ public extension Project {
                 let along = (d.xy.v * ax.dir).sum()
                 try modify(\.openings, id, "Opening") { $0.offset += MM(along.rounded(.toNearestOrAwayFromZero)) }
             case .level:
+                try ensureBuildingUnlocked([id])
                 try modify(\.levels, id, "Level") { $0.elevation += d.z }
             default:
                 throw CommandError.invalid("\(displayName(of: id)) cannot be moved", ids: [id])
@@ -136,6 +141,7 @@ public extension Project {
                 }
             case .wall: try modify(\.walls, id, "Wall") { $0.start = rot($0.start); $0.end = rot($0.end) }
             case .room: try modify(\.rooms, id, "Room") { $0.points = $0.points.map(rot) }
+            case .skirting: try modify(\.skirtings, id, "Skirting board") { $0.start = rot($0.start); $0.end = rot($0.end) }
             case .dimension: try modify(\.dimensions, id, "Dimension") { $0.a = rot($0.a); $0.b = rot($0.b) }
             case .opening: continue // follows its wall
             default: throw CommandError.invalid("\(displayName(of: id)) cannot be rotated", ids: [id])
@@ -160,7 +166,9 @@ public extension Project {
                     throw CommandError.invalid("The last level cannot be deleted", ids: [id])
                 }
                 if level(id)?.locked == true { throw CommandError.locked(id) }
+                try ensureBuildingUnlocked([id])
                 queue += walls.filter { $0.levelId == id }.map(\.id) + rooms.filter { $0.levelId == id }.map(\.id)
+                    + skirtings.filter { $0.levelId == id }.map(\.id)
                     + instances.filter { $0.levelId == id }.map(\.id) + groups.filter { $0.levelId == id }.map(\.id)
                     + dimensions.filter { $0.levelId == id }.map(\.id) + backgrounds.filter { $0.levelId == id }.map(\.id)
                 // Children first, the level itself last.
@@ -168,6 +176,7 @@ public extension Project {
                 if queue.count > 1 && queue.dropFirst().contains(where: { !removed.contains($0) && kind(of: $0) != nil }) {
                     // Process children; the level is removed when it comes up again with no children left.
                     if walls.contains(where: { $0.levelId == id }) || rooms.contains(where: { $0.levelId == id })
+                        || skirtings.contains(where: { $0.levelId == id })
                         || instances.contains(where: { $0.levelId == id }) || groups.contains(where: { $0.levelId == id })
                         || dimensions.contains(where: { $0.levelId == id }) || backgrounds.contains(where: { $0.levelId == id }) {
                         continue
@@ -177,6 +186,9 @@ public extension Project {
             case .wall:
                 try ensureEditable(id)
                 let ops = openings.filter { $0.wallId == id }.map(\.id)
+                if let o = openings.first(where: { $0.wallId == id && $0.locked }) {
+                    throw CommandError(.locked, "The wall has a locked door, window or opening", ids: [id, o.id])
+                }
                 openings.removeAll { $0.wallId == id }
                 removed.formUnion(ops)
                 walls.removeAll { $0.id == id }
@@ -184,6 +196,8 @@ public extension Project {
                 try ensureEditable(id); openings.removeAll { $0.id == id }
             case .room:
                 try ensureEditable(id); rooms.removeAll { $0.id == id }
+            case .skirting:
+                try ensureEditable(id); skirtings.removeAll { $0.id == id }
             case .dimension:
                 try ensureEditable(id); dimensions.removeAll { $0.id == id }
             case .background:
@@ -212,6 +226,7 @@ public extension Project {
                     if rooms[i].floorMaterialId == id { rooms[i].floorMaterialId = nil }
                     if rooms[i].ceilingMaterialId == id { rooms[i].ceilingMaterialId = nil }
                 }
+                for i in skirtings.indices where skirtings[i].materialId == id { skirtings[i].materialId = nil }
                 for i in openings.indices where openings[i].frameMaterialId == id { openings[i].frameMaterialId = nil }
                 for i in instances.indices { instances[i].materialOverrides = instances[i].materialOverrides.filter { $0.value != id } }
                 for g in groups.indices {
@@ -277,16 +292,23 @@ public extension Project {
                 instances.append(c); map[id] = c.id
             case .wall:
                 guard var c = wall(id) else { continue }
+                try ensureBuildingUnlocked([id])
                 c.id = UUID(); c.start = c.start + offset.xy; c.end = c.end + offset.xy; c.locked = false
                 walls.append(c); map[id] = c.id
                 for o in openings where o.wallId == id {
-                    var oc = o; oc.id = UUID(); oc.wallId = c.id
+                    var oc = o; oc.id = UUID(); oc.wallId = c.id; oc.locked = false
                     openings.append(oc); map[o.id] = oc.id
                 }
             case .room:
                 guard var c = room(id) else { continue }
-                c.id = UUID(); c.points = c.points.map { $0 + offset.xy }; c.name += " copy"
+                try ensureBuildingUnlocked([id])
+                c.id = UUID(); c.points = c.points.map { $0 + offset.xy }; c.name += " copy"; c.locked = false
                 rooms.append(c); map[id] = c.id
+            case .skirting:
+                guard var c = skirting(id) else { continue }
+                try ensureBuildingUnlocked([id])
+                c.id = UUID(); c.start = c.start + offset.xy; c.end = c.end + offset.xy; c.locked = false
+                skirtings.append(c); map[id] = c.id
             case .dimension:
                 guard var c = dimension(id) else { continue }
                 c.id = UUID(); c.a = c.a + offset.xy; c.b = c.b + offset.xy
@@ -330,6 +352,7 @@ public extension Project {
             case (.wall, .wallBoth): try modify(\.walls, id, "Wall") { $0.leftMaterialId = materialId; $0.rightMaterialId = materialId }
             case (.room, .roomFloor): try modify(\.rooms, id, "Room") { $0.floorMaterialId = materialId }
             case (.room, .roomCeiling): try modify(\.rooms, id, "Room") { $0.ceilingMaterialId = materialId }
+            case (.skirting, .skirting): try modify(\.skirtings, id, "Skirting board") { $0.materialId = materialId }
             case (.opening, .openingFrame): try modify(\.openings, id, "Opening") { $0.frameMaterialId = materialId }
             case (.furniture, .allComponents):
                 guard let inst = instance(id), let def = definition(inst.definitionId) else { continue }
@@ -354,6 +377,9 @@ public extension Project {
         for id in ids {
             switch kind(of: id) {
             case .wall: try modify(\.walls, id, "Wall") { $0.locked = locked }
+            case .room: try modify(\.rooms, id, "Room") { $0.locked = locked }
+            case .skirting: try modify(\.skirtings, id, "Skirting board") { $0.locked = locked }
+            case .opening: try modify(\.openings, id, "Opening") { $0.locked = locked }
             case .furniture: try modify(\.instances, id, "Furniture") { $0.locked = locked }
             case .group: try modify(\.groups, id, "Group") { $0.locked = locked }
             case .level: try modify(\.levels, id, "Level") { $0.locked = locked }

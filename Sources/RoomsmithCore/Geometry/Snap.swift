@@ -26,6 +26,8 @@ public struct SnapResult: Sendable, Equatable {
 public struct SnapContext: Sendable {
     public var walls: [Wall]
     public var rooms: [Room]
+    /// Skirting boards: furniture standing on the floor docks at their front instead of the wall behind.
+    public var skirtings: [Skirting]
     public var instances: [FurnitureInstance]
     public var definitions: [UUID: FurnitureDefinition]
     public var excludeIds: Set<UUID>
@@ -33,8 +35,9 @@ public struct SnapContext: Sendable {
     public var anchor: P2?
 
     public init(walls: [Wall] = [], rooms: [Room] = [], instances: [FurnitureInstance] = [],
-                definitions: [UUID: FurnitureDefinition] = [:], excludeIds: Set<UUID> = [], anchor: P2? = nil) {
-        self.walls = walls; self.rooms = rooms; self.instances = instances
+                definitions: [UUID: FurnitureDefinition] = [:], excludeIds: Set<UUID> = [], anchor: P2? = nil,
+                skirtings: [Skirting] = []) {
+        self.walls = walls; self.rooms = rooms; self.skirtings = skirtings; self.instances = instances
         self.definitions = definitions; self.excludeIds = excludeIds; self.anchor = anchor
     }
 
@@ -46,7 +49,22 @@ public struct SnapContext: Sendable {
         }
         return SnapContext(walls: project.walls.filter { $0.levelId == levelId && !exclude.contains($0.id) },
                            rooms: project.rooms.filter { $0.levelId == levelId && !exclude.contains($0.id) },
-                           instances: insts, definitions: defs, excludeIds: exclude, anchor: nil)
+                           instances: insts, definitions: defs, excludeIds: exclude, anchor: nil,
+                           skirtings: project.skirtings.filter { $0.levelId == levelId && !exclude.contains($0.id) })
+    }
+
+    /// Distance of the docking plane in front of a wall face for a piece whose corners are `corners` and whose
+    /// underside is at `z`: the front of the thickest skirting board next to it, or 0 for the wall face itself.
+    func dockingOffset(face f0: V2, normal n: V2, corners: [V2], z: MM) -> Double {
+        let dir = V2(-n.y, n.x)
+        let (c0, c1) = MoveContact.range(corners, dir, offset: 0)
+        var out = 0.0
+        for s in skirtings where z < s.height && s.start != s.end && !excludeIds.contains(s.id) && simd_dot(s.front, n) > 0.999 {
+            let x = MoveContact.range(s.polygon, n, offset: -simd_dot(f0, n)).1
+            let (s0, s1) = MoveContact.range(s.polygon, dir, offset: 0)
+            if x > out, x <= Double(s.depth) + 5, min(c1, s1) - max(c0, s0) > 1 { out = x }
+        }
+        return out
     }
 }
 
@@ -177,12 +195,15 @@ public enum SnapEngine {
                     }
                     guard simd_dot(pos - f0, n) > 0 else { continue }
                     let cs = corners(pos, candRot)
-                    let d = cs.map { simd_dot($0 - f0, n) }.min()!
-                    guard abs(d) <= tolerance else { continue }
+                    let toWall = cs.map { simd_dot($0 - f0, n) }.min()!
+                    let offset = context.dockingOffset(face: f0, normal: n, corners: cs, z: inst.position.z)
+                    let d = toWall - offset
+                    guard min(abs(d), abs(toWall)) <= tolerance else { continue }
                     let ts = cs.map { simd_dot($0 - w.start.v, ax.dir) }
                     guard ts.max()! > 0, ts.min()! < ax.length else { continue }
                     if best == nil || abs(d) < abs(best!.d) {
-                        best = Hit(d: d, f0: f0, n: n, rot: candRot, guide: SnapGuide(from: f0, to: f0 + ax.dir * ax.length))
+                        let face = f0 + n * offset
+                        best = Hit(d: d, f0: face, n: n, rot: candRot, guide: SnapGuide(from: face, to: face + ax.dir * ax.length))
                     }
                 }
             }

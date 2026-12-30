@@ -1,10 +1,10 @@
 # Roomsmith agent tool API (MCP_API)
 
-Reference of all 120 tools an agent (Claude Code or any MCP client) can call. The same list is available at runtime
+Reference of all 122 tools an agent (Claude Code or any MCP client) can call. The same list is available at runtime
 from `app.list_tools` (JSON schemas included). Setup and example prompts: `AGENT_GUIDE.md`.
 
 Source of truth: `Sources/RoomsmithCore/Agent/Tools*.swift` and `ToolRegistry.swift`. The tool sections below were
-generated from the tool descriptors; keep them in sync when a tool changes (the test `exposesAll120ToolsInFamilies` guards the names).
+generated from the tool descriptors; keep them in sync when a tool changes (the test `exposesAll122ToolsInFamilies` guards the names).
 
 ## How it is wired
 
@@ -240,6 +240,7 @@ Changes the project name and settings; only the given keys change. Returns the n
 | `defaultWallThicknessMm` | integer |  | Thickness of new walls. |
 | `snapEnabled` | boolean |  | Master switch for snapping. |
 | `defaultWallHeightMm` | integer |  | Height of new walls. |
+| `buildingLocked` | boolean |  | Locks all walls, rooms (floors), skirting boards, doors and windows; furniture stays editable. Edits then fail with `LOCKED`. |
 | `gridMm` | integer |  | Grid size in mm (1...10000). |
 | `angleStepDeg` | number |  | Rotation snap step in degrees (>0, <=180). |
 | `collisionWarnings` | boolean |  | Show collision warnings. |
@@ -295,11 +296,11 @@ Saves the open project as a new `.roomsmith` package and makes it the project's 
 
 ### `scene.list_objects`  (read-only)
 
-Lists objects (paginated): rows with id, kind, name, rev, levelId and short geometry. Default kinds: level, wall, room, opening, dimension, furniture, group.
+Lists objects (paginated): rows with id, kind, name, rev, levelId and short geometry. Default kinds: level, wall, room, skirting, opening, dimension, furniture, group.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
-| `kind` | `level` \| `wall` \| `room` \| `opening` \| `dimension` \| `furniture` \| `group` \| `material` \| `definition` \| `product` |  | One kind, or omit for the floor-plan kinds. |
+| `kind` | `level` \| `wall` \| `room` \| `skirting` \| `opening` \| `dimension` \| `furniture` \| `group` \| `material` \| `definition` \| `product` |  | One kind, or omit for the floor-plan kinds. |
 | `query` | string |  | Case-insensitive substring of the name. |
 | `limit` | integer |  | Page size, default 50, maximum 500. |
 | `levelId` | uuid |  | Only objects on this level. (lowercase UUID) |
@@ -347,7 +348,7 @@ Reads or changes the selection shown in the app (does not change the document). 
 
 ### `scene.create_object`  (mutating)
 
-Creates one object. `kind` selects the creating tool (wall, room, opening, dimension, level, furniture, product, group); all other arguments are the arguments of that tool (geometry.create_wall, geometry.create_room, geometry.add_opening, geometry.create_dimension, geometry.create_level, furniture.create_instance, catalog.create_product, scene.group_objects).
+Creates one object. `kind` selects the creating tool (wall, room, skirting, opening, dimension, level, furniture, product, group); all other arguments are the arguments of that tool (geometry.create_wall, geometry.create_room, geometry.add_skirting, geometry.add_opening, geometry.create_dimension, geometry.create_level, furniture.create_instance, catalog.create_product, scene.group_objects).
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
@@ -399,7 +400,7 @@ Plus the common arguments `dryRun`, `expectedRevision`, `expectedObjectRevisions
 
 ### `scene.set_material`  (mutating)
 
-Sets or clears a material. Slots: wallLeft, wallRight, wallBoth, roomFloor, roomCeiling, openingFrame, allComponents (furniture), component:<componentId>.
+Sets or clears a material. Slots: wallLeft, wallRight, wallBoth, roomFloor, roomCeiling, skirting, openingFrame, allComponents (furniture), component:<componentId>.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
@@ -518,7 +519,7 @@ Plus the common arguments `dryRun`, `expectedRevision`, `expectedObjectRevisions
 
 ### `scene.set_locked`  (mutating)
 
-Locks or unlocks objects. Locked objects cannot be edited until unlocked.
+Locks or unlocks walls, rooms (floors), openings, furniture, groups and levels. Locked objects cannot be edited until unlocked. An opening is also locked while its wall is. To lock the whole building use `project.update_settings {buildingLocked}`.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
@@ -690,6 +691,49 @@ Plus the common arguments `dryRun`, `expectedRevision`, `expectedObjectRevisions
 
 **Errors:** `INVALID_ARGUMENT`, `NOT_FOUND`, `WRITE_LOCKED`, `CONFLICT` (stale revisions), `LOCKED`, `OUT_OF_RANGE`, `BUSY`.
 
+### `geometry.add_skirting`  (mutating)
+
+Adds skirting boards, a building element of their own: either along the whole outline of a room (`roomId`; doors, floor-length openings and balcony doors are left free, pieces under 20 mm are dropped) or one board from `start` to `end`. `start` → `end` is the back edge on the wall face; the board lies on the left of it and stands on the floor of its level. Fails with `INVALID_ARGUMENT` when a room's boards would overlap existing ones.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `roomId` | uuid |  | Room to line; excludes `start`, `end` and `levelId`. |
+| `levelId` | uuid |  | Level of a single board; default the active level. |
+| `start` | point `{x, y[, z]}` mm |  | Start of a single board. |
+| `end` | point `{x, y[, z]}` mm |  | End of a single board. |
+| `depthMm` | integer |  | Thickness out from the wall, 1...200 (default 20). |
+| `heightMm` | integer |  | Height, 1...1000 (default 50). |
+| `material` | any |  | Board. Material id or exact name; null removes it. |
+
+Plus the common arguments `dryRun`, `expectedRevision`, `expectedObjectRevisions` (see above).
+
+**Result:** Mutating response.
+
+**Undo:** One undo step named "Agent: add skirting". `dryRun` creates none.
+
+**Errors:** `INVALID_ARGUMENT`, `NOT_FOUND`, `WRITE_LOCKED`, `CONFLICT` (stale revisions), `LOCKED`, `OUT_OF_RANGE`, `BUSY`.
+
+### `geometry.update_skirting`  (mutating)
+
+Changes a skirting board. Only the given keys change.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | uuid | yes | Skirting board id. |
+| `start` | point `{x, y[, z]}` mm |  | New start point. |
+| `end` | point `{x, y[, z]}` mm |  | New end point. |
+| `depthMm` | integer |  | Thickness out from the wall, 1...200. |
+| `heightMm` | integer |  | Height, 1...1000. |
+| `material` | any |  | Board. Material id or exact name; null removes it. |
+
+Plus the common arguments `dryRun`, `expectedRevision`, `expectedObjectRevisions` (see above).
+
+**Result:** Mutating response.
+
+**Undo:** One undo step named "Agent: update skirting". `dryRun` creates none.
+
+**Errors:** `INVALID_ARGUMENT`, `NOT_FOUND`, `WRITE_LOCKED`, `CONFLICT` (stale revisions), `LOCKED`, `OUT_OF_RANGE`, `BUSY`.
+
 ### `geometry.add_opening`  (mutating)
 
 Adds a door, window or open passage to a wall. `offsetMm` is the distance of the opening's centre from the wall start (default: wall centre). Defaults: door 900x2100, window 1200x1200 with sill 900, opening 1000x2100. The detail arguments (`style`, `handle`, `frameWidthMm`, `mullionCols`, `mullionRows`, `glass`) shape the 3D look only.
@@ -851,7 +895,7 @@ Plus the common arguments `dryRun`, `expectedRevision`, `expectedObjectRevisions
 
 ### `geometry.measure_distance`  (read-only)
 
-Shortest distance between two targets, each either {"id": uuid} (furniture, wall, room, opening, dimension, group) or a point {"x","y"}. Walls are measured by their outline, furniture by its rotated footprint. overlap=true (distance 0) when they touch or one contains the other.
+Shortest distance between two targets, each either {"id": uuid} (furniture, wall, room, skirting board, opening, dimension, group) or a point {"x","y"}. Walls are measured by their outline, furniture by its rotated footprint. overlap=true (distance 0) when they touch or one contains the other.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|

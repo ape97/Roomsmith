@@ -59,6 +59,7 @@ extension PlanNSView {
             switch r.kind {
             case .room: drawRoom(ctx, sc.rooms[r.index])
             case .wall: drawWall(ctx, sc.walls[r.index], hatch: hatch)
+            case .skirting: drawSkirting(ctx, sc.skirtings[r.index])
             case .opening: drawOpening(ctx, sc.openings[r.index], warned: project.settings.collisionWarnings && sc.colliding.contains(sc.openings[r.index].opening.id))
             case .foot: drawFoot(ctx, sc.feet[r.index], sc, avoiding: labelBoxes)
             case .group: drawGroup(ctx, sc.groups[r.index])
@@ -101,6 +102,18 @@ extension PlanNSView {
 
     func line(_ ctx: CGContext, _ a: V2, _ b: V2) {
         ctx.move(to: vp.screen(a)); ctx.addLine(to: vp.screen(b)); ctx.strokePath()
+    }
+
+    // MARK: Skirting boards
+
+    func drawSkirting(_ ctx: CGContext, _ s: PlanSkirtingItem) {
+        let path = screenPath(s.polygon)
+        ctx.setFillColor((s.color.map { NSColor(srgbRed: CGFloat($0.r) / 255, green: CGFloat($0.g) / 255, blue: CGFloat($0.b) / 255, alpha: 1) }
+                          ?? PlanColors.wallFill).cgColor)
+        ctx.addPath(path); ctx.fillPath()
+        ctx.setStrokeColor(PlanColors.ink.cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.addPath(path); ctx.strokePath()
     }
 
     // MARK: Grid

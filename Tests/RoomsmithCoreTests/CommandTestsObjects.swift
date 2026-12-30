@@ -1007,8 +1007,13 @@ import Foundation
         ctThrows(.locked) { try w.store.run("Move") { try $0.moveObjects([b], by: P3(1, 0, 0)) } }
         try w.store.run("Unlock level") { try $0.setLocked([w.level], false) }
         try w.store.run("Move") { try $0.moveObjects([wall], by: P3(1, 0, 0)) }
+        // A door locks on its own, without its wall.
+        try w.store.run("Lock opening") { try $0.setLocked([o], true) }
+        #expect(w.p.opening(o)?.locked == true)
+        #expect(w.p.wall(wall)?.locked == false)
         // Not lockable / unknown.
-        ctThrows(.invalidArgument) { try w.store.run("L") { try $0.setLocked([o], true) } }
+        let material = w.material("Paint")
+        ctThrows(.invalidArgument) { try w.store.run("L") { try $0.setLocked([material], true) } }
         ctThrows(.notFound) { try w.store.run("L") { try $0.setLocked([UUID()], true) } }
     }
 

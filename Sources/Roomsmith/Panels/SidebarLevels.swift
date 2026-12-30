@@ -86,12 +86,14 @@ private struct LevelEditor: View {
                 LengthField(title: "Level elevation", value: level.elevation, unit: unit) { v in
                     model.perform("Set Level Elevation") { try $0.updateLevel(level.id, elevation: v) }
                 }
+                .disabled(model.buildingLocked)
             }
             GridRow {
                 Text("Height").foregroundStyle(.secondary)
                 LengthField(title: "Level height", value: level.height, unit: unit, range: sizeLimit) { v in
                     model.perform("Set Level Height") { try $0.updateLevel(level.id, height: v) }
                 }
+                .disabled(model.buildingLocked)
             }
         }
     }

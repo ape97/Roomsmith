@@ -263,8 +263,17 @@ extension PlanNSView {
                 return
             }
             let was = model.selection.contains(hit)
+            // A locked object is selected but never dragged: the drag draws a selection rectangle instead. In the compare
+            // split locked furniture can still be pulled over to the other project (as a copy).
+            let comparing = model.workspace?.compare != nil
+            func draggable(_ id: UUID) -> Bool { model.isMovable(id) || (comparing && !project.isBuildingPart(id)) }
+            guard draggable(hit) else {
+                model.selection = [hit]
+                marquee = (pt, pt, false)
+                return
+            }
             if !was { model.selection = [hit] }
-            moveDrag = PlanMoveDrag(ids: Array(model.selection), anchorId: hit, startModel: m,
+            moveDrag = PlanMoveDrag(ids: model.selection.filter(draggable), anchorId: hit, startModel: m,
                                     narrowTo: was && model.selection.count > 1 ? hit : nil)
         } else {
             if !shift, !model.selection.isEmpty { model.selection = [] }
@@ -609,6 +618,7 @@ extension PlanNSView {
                 case .upArrow: dy = step
                 default: dy = -step
                 }
+                let ids = model.movableIds(ids)
                 model.perform("Nudge") { p in try p.moveObjects(ids, by: P3(dx, dy, 0)) }
                 return true
             case .delete, .deleteForward:

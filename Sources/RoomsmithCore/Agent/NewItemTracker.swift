@@ -48,12 +48,12 @@ public struct NewItemTracker: Equatable, Sendable {
     public mutating func removeAll() { ids.removeAll() }
 
     /// Object kinds that have a row in the object list.
-    static let listedKinds: Set<ObjectKind> = [.wall, .room, .opening, .dimension, .furniture, .group]
+    static let listedKinds: Set<ObjectKind> = [.wall, .room, .skirting, .opening, .dimension, .furniture, .group]
 }
 
 public extension Project {
-    /// Ids of every object that has a row in the sidebar object list (walls, openings, rooms, furniture incl. lamps, groups, dimensions).
+    /// Ids of every object that has a row in the sidebar object list (walls, openings, rooms, skirting boards, furniture incl. lamps, groups, dimensions).
     var listedObjectIds: Set<UUID> {
-        Set(walls.map(\.id) + openings.map(\.id) + rooms.map(\.id) + instances.map(\.id) + groups.map(\.id) + dimensions.map(\.id))
+        Set(walls.map(\.id) + openings.map(\.id) + rooms.map(\.id) + skirtings.map(\.id) + instances.map(\.id) + groups.map(\.id) + dimensions.map(\.id))
     }
 }

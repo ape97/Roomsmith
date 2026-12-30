@@ -113,6 +113,7 @@ public enum PlanExport {
         let walls = p.walls.filter { $0.levelId == o.levelId }
         let outlines = WallOutline.compute(walls, levelId: o.levelId)
         let rooms = p.rooms.filter { $0.levelId == o.levelId }
+        let skirtings = p.skirtings.filter { $0.levelId == o.levelId }
         let wallIds = Set(walls.map(\.id))
         let openings = p.openings.filter { wallIds.contains($0.wallId) }
         let dimensions = o.showDimensions ? p.dimensions.filter { $0.levelId == o.levelId } : []
@@ -130,6 +131,7 @@ public enum PlanExport {
         var pts: [V2] = []
         for w in walls { if let ol = outlines[w.id] { pts += ol.polygon } }
         for r in rooms { pts += r.points.map(\.v) }
+        for s in skirtings { pts += s.polygon }
         for f in furniture { pts += f.rect.corners }
         for d in dimensions {
             let ax = Geo.axis(d.a, d.b)
@@ -147,6 +149,7 @@ public enum PlanExport {
         let ink = Color.gray(0.1)
         var roomLayer = Layer(name: "rooms")
         var wallLayer = Layer(name: "walls")
+        var skirtingLayer = Layer(name: "skirtings")
         var openingLayer = Layer(name: "openings")
         var furnitureLayer = Layer(name: "furniture")
         var labelLayer = Layer(name: "labels")
@@ -178,6 +181,10 @@ public enum PlanExport {
         for w in walls {
             guard let ol = outlines[w.id] else { continue }
             wallLayer.items.append(.polygon(ol.polygon.map(map), fill: Color.gray(0.3), stroke: Color.black, width: 0.15))
+        }
+
+        for s in skirtings {
+            skirtingLayer.items.append(.polygon(s.polygon.map(map), fill: Color.gray(0.75), stroke: Color.black, width: 0.1))
         }
 
         for op in openings {
@@ -255,7 +262,7 @@ public enum PlanExport {
         }
 
         // Place the drawing: automatic pages hug it, fixed sheets centre it above the legend strip.
-        var layers = [roomLayer, wallLayer, openingLayer, furnitureLayer, labelLayer, dimLayer]
+        var layers = [roomLayer, wallLayer, skirtingLayer, openingLayer, furnitureLayer, labelLayer, dimLayer]
         let box = bounds(of: layers) ?? (min: V2(0, 0), max: V2(1000 / scale, 1000 / scale))
         let contentW = box.max.x - box.min.x, contentH = box.max.y - box.min.y
         let width: Double, height: Double

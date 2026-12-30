@@ -34,4 +34,8 @@ public struct CommandError: Error, Sendable, Equatable, CustomStringConvertible 
     public static func locked(_ id: UUID) -> CommandError {
         CommandError(.locked, "Object \(id.uuidString.lowercased()) is locked", ids: [id])
     }
+    /// The master lock of the project is on (`ProjectSettings.buildingLocked`).
+    public static func buildingLocked(_ ids: [UUID] = []) -> CommandError {
+        CommandError(.locked, "The building is locked. Turn off Lock Building to change walls, floors, skirting boards, doors and windows.", ids: ids)
+    }
 }

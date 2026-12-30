@@ -14,13 +14,14 @@ struct InspectorView: View {
                 switch kind {
                 case .wall: InspectorWallView(id: id).id(id)
                 case .room: InspectorRoomView(id: id).id(id)
+                case .skirting: InspectorSkirtingView(id: id).id(id)
                 case .opening: InspectorOpeningView(id: id).id(id)
                 case .dimension: InspectorDimensionView(id: id).id(id)
                 case .furniture: InspectorFurnitureView(id: id).id(id)
                 case .group: InspectorGroupView(id: id).id(id)
                 case .background: InspectorBackgroundView(id: id).id(id)
                 default: ContentUnavailableView("Nothing to edit", systemImage: "slider.horizontal.3",
-                                           description: Text("This object has no properties here. Select a wall, room or furniture in the plan."))
+                                           description: Text("This object has no properties here. Select a wall, room, skirting board or furniture in the plan."))
                 }
             } else {
                 InspectorMultiView()
@@ -44,6 +45,23 @@ extension AppModel {
             case .group: try p.modify(\.groups, id, "Group") { $0.name = name }
             case .opening: try p.updateOpening(id, name: name)
             default: throw CommandError.invalid("This object has no name", ids: [id])
+            }
+        }
+    }
+}
+
+/// Explains greyed-out fields of a wall, room, skirting board or opening while the whole building is locked, with the way out.
+struct BuildingLockHint: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if model.buildingLocked {
+            Section {
+                LabeledContent {
+                    Button("Unlock") { model.setBuildingLocked(false) }.controlSize(.small)
+                } label: {
+                    Label("The building is locked", systemImage: "lock.fill")
+                }
             }
         }
     }
@@ -84,7 +102,7 @@ struct CollisionSection: View {
         let b = i.b.map { p.displayName(of: $0) } ?? ""
         switch i.kind {
         case .furnitureOverlap: return "\(a) overlaps \(b)"
-        case .furnitureWall: return "\(a) touches a wall"
+        case .furnitureWall: return i.b.flatMap { p.skirting($0) } == nil ? "\(a) touches a wall" : "\(a) touches a skirting board"
         case .blocksOpening: return "\(a) blocks \(b)"
         case .outsideRooms: return "\(a) is outside all rooms"
         }
@@ -112,6 +130,7 @@ struct InspectorProjectView: View {
                     LabeledContent("Height") { Text(model.unit.format(level.height)) }
                     LabeledContent("Walls") { Text("\(p.walls.filter { $0.levelId == lid }.count)") }
                     LabeledContent("Rooms") { Text("\(p.rooms.filter { $0.levelId == lid }.count)") }
+                    LabeledContent("Skirting Boards") { Text("\(p.skirtings.filter { $0.levelId == lid }.count)") }
                     LabeledContent("Openings") { Text("\(p.openings.filter { p.wall($0.wallId)?.levelId == lid }.count)") }
                     LabeledContent("Furniture") { Text("\(p.instances.filter { $0.levelId == lid }.count)") }
                     LabeledContent("Groups") { Text("\(p.groups.filter { $0.levelId == lid }.count)") }

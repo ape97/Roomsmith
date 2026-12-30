@@ -286,6 +286,24 @@ public enum Meshes {
     /// Ceiling polygon at absolute height `z`, facing down.
     public static func roomCeiling(_ r: Room, z: MM) -> MeshData { horizontal(r, z: z, up: false, role: .ceiling) }
 
+    // MARK: skirting boards
+
+    /// Box of a skirting board standing on the floor at `baseZ`, without the bottom face.
+    public static func skirting(_ s: Skirting, baseZ: MM) -> MeshData {
+        let ax = Geo.axis(s.start, s.end)
+        guard ax.length > 0, s.depth > 0, s.height > 0 else { return MeshData() }
+        let dir = V3(ax.dir.x, ax.dir.y, 0), n = V3(ax.normal.x, ax.normal.y, 0), up = V3(0, 0, 1)
+        let z0 = Double(baseZ), z1 = z0 + Double(s.height)
+        let p = s.polygon
+        let lo = p.map { V3($0.x, $0.y, z0) }, hi = p.map { V3($0.x, $0.y, z1) }
+        var m = MeshData()
+        for (i, j, normal, u) in [(0, 1, -n, dir), (1, 2, dir, n), (2, 3, n, dir), (3, 0, -dir, n)] {
+            m.addQuad([lo[i], lo[j], hi[j], hi[i]], normal: normal, role: .wallSide, uAxis: u, vAxis: up)
+        }
+        m.addQuad(hi, normal: up, role: .wallSide, uAxis: dir, vAxis: n)
+        return m
+    }
+
     // MARK: primitives
 
     /// Unit body spanning -0.5…0.5 on every axis (UVs in unit space; the world matrix scales it).

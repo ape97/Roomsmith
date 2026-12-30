@@ -105,6 +105,40 @@ enum GeometryTools {
                                  ceilingMaterialId: ceiling, showFloor: try a.bool("showFloor"), showCeiling: try a.bool("showCeiling"))
                 return .object([:])
             },
+            .write("geometry.add_skirting",
+                   "Adds skirting boards: either along the whole outline of a room (`roomId`; doors, floor-length openings and balcony doors are left free) or one board from `start` to `end` (back edge on the wall face, the board lies on the left seen from start to end). Fails with INVALID_ARGUMENT when a room's boards would overlap existing ones.",
+                   ["roomId": S.uuid("Room to line; excludes start, end and levelId."), "levelId": S.uuid("Level of a single board; default the active level."),
+                    "start": S.p2("Start of a single board."), "end": S.p2("End of a single board."),
+                    "depthMm": S.int("Thickness out from the wall, 1...200 (default 20)."), "heightMm": S.int("Height, 1...1000 (default 50)."),
+                    "material": matSchema("Board. ")]) { p, env, a in
+                let depth = try a.mm("depthMm") ?? 20, height = try a.mm("heightMm") ?? 50
+                if let room = try a.uuid("roomId") {
+                    guard !a.has("start"), !a.has("end"), !a.has("levelId") else {
+                        throw ToolError.invalid("roomId", "cannot be combined with start, end or levelId")
+                    }
+                    guard p.room(room) != nil else { throw ToolError.notFound("Room", room) }
+                    let material = try optionalMaterial(&p, a, "material") ?? nil
+                    let ids = try p.addSkirtings(room: room, depth: depth, height: height, materialId: material)
+                    return .object(["ids": J.ids(ids)])
+                }
+                let level = try env.level(a, in: p)
+                let start = try a.requireP2("start"), end = try a.requireP2("end")
+                let material = try optionalMaterial(&p, a, "material") ?? nil
+                let id = try p.addSkirting(levelId: level, start: start, end: end, depth: depth, height: height, materialId: material)
+                return .object(["id": J.id(id), "ids": J.ids([id])])
+            },
+            .write("geometry.update_skirting", "Changes a skirting board: end points of its back edge, depth, height or material. Only the given keys change.",
+                   ["id": S.uuid("Skirting board id."), "start": S.p2("New start point."), "end": S.p2("New end point."),
+                    "depthMm": S.int("Thickness out from the wall, 1...200."), "heightMm": S.int("Height, 1...1000."),
+                    "material": matSchema("Board. ")], required: ["id"]) { p, _, a in
+                try requireAny(a, ["start", "end", "depthMm", "heightMm", "material"])
+                let id = try a.requireUUID("id")
+                guard p.skirting(id) != nil else { throw ToolError.notFound("Skirting board", id) }
+                let material = try optionalMaterial(&p, a, "material")
+                try p.updateSkirting(id, start: try a.p2("start"), end: try a.p2("end"), depth: try a.mm("depthMm"),
+                                     height: try a.mm("heightMm"), materialId: material)
+                return .object([:])
+            },
             .write("geometry.add_opening",
                    "Adds a door, window or open passage to a wall. `offsetMm` is the distance of the opening's centre from the wall start (default: wall centre). Defaults: door 900x2100, window 1200x1200 with sill 900, opening 1000x2100.",
                    ["wallId": S.uuid("Wall."), "type": S.str("Kind of opening (default door).", values: OpeningKind.allCases.map(\.rawValue)),
@@ -196,7 +230,7 @@ enum GeometryTools {
                 return .object(["id": J.id(id), "points": .array(poly.map { J.p2($0) })])
             },
             .read("geometry.measure_distance",
-                  "Shortest distance between two targets, each either {\"id\": uuid} (furniture, wall, room, opening, dimension, group) or a point {\"x\",\"y\"}. Walls are measured by their outline, furniture by its rotated footprint. overlap=true (distance 0) when they touch or one contains the other.",
+                  "Shortest distance between two targets, each either {\"id\": uuid} (furniture, wall, room, skirting board, opening, dimension, group) or a point {\"x\",\"y\"}. Walls are measured by their outline, furniture by its rotated footprint. overlap=true (distance 0) when they touch or one contains the other.",
                   ["from": S.obj("First target: {id} or {x,y}."), "to": S.obj("Second target: {id} or {x,y}.")],
                   required: ["from", "to"]) { env, a in
                 let p = env.project
@@ -239,6 +273,8 @@ enum Measure {
                 if let w = p.wall(id) { return Target(prims: [wallPrim(w)], label: "Wall") }
             case .room:
                 if let r = p.room(id) { return Target(prims: [Prim(points: r.points.map(\.v), closed: true)], label: name) }
+            case .skirting:
+                if let s = p.skirting(id) { return Target(prims: [Prim(points: s.polygon, closed: true)], label: name) }
             case .opening:
                 if let o = p.opening(id), let w = p.wall(o.wallId) {
                     let ax = Geo.axis(w.start, w.end)

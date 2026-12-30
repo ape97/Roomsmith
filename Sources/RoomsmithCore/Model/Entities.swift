@@ -33,7 +33,7 @@ public struct RGBColor: Codable, Hashable, Sendable {
 }
 
 public enum ObjectKind: String, Codable, Sendable, CaseIterable {
-    case level, wall, room, opening, dimension, furniture, group, material, definition, product, asset, camera, background
+    case level, wall, room, skirting, opening, dimension, furniture, group, material, definition, product, asset, camera, background
 }
 
 // MARK: - Levels, walls, rooms, openings, dimensions
@@ -82,9 +82,38 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     public var ceilingMaterialId: UUID?
     public var showFloor: Bool = true
     public var showCeiling: Bool = false
+    public var locked: Bool = false
     public var rev: Int64 = 0
     public init(id: UUID = UUID(), levelId: UUID, name: String, points: [P2]) {
         self.id = id; self.levelId = levelId; self.name = name; self.points = points
+    }
+}
+
+/// A skirting board: its own building element along the foot of a wall face, from the floor of its level up to `height`.
+public struct Skirting: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var levelId: UUID
+    /// Start and end of the back edge (on the wall face); the board lies on the left of start → end.
+    public var start: P2
+    public var end: P2
+    public var depth: MM
+    public var height: MM
+    /// nil = default wall material.
+    public var materialId: UUID?
+    public var locked: Bool = false
+    public var rev: Int64 = 0
+    public init(id: UUID = UUID(), levelId: UUID, start: P2, end: P2, depth: MM = 20, height: MM = 50, materialId: UUID? = nil) {
+        self.id = id; self.levelId = levelId; self.start = start; self.end = end
+        self.depth = depth; self.height = height; self.materialId = materialId
+    }
+
+    /// Unit normal of the front face, into the room.
+    public var front: V2 { Geo.axis(start, end).normal }
+
+    /// Footprint corners, counter-clockwise: back start, back end, front end, front start.
+    public var polygon: [V2] {
+        let off = front * Double(depth)
+        return [start.v, end.v, end.v + off, start.v + off]
     }
 }
 
@@ -141,6 +170,8 @@ public struct Opening: Codable, Hashable, Identifiable, Sendable {
     public var mullionCols: Int = 0
     public var mullionRows: Int = 0
     public var glassType: OpeningGlass = .clear
+    /// Own lock; an opening is also locked while its wall is. It holds the place in the wall: a wall that moves takes the opening along.
+    public var locked: Bool = false
     public var rev: Int64 = 0
     public init(id: UUID = UUID(), wallId: UUID, kind: OpeningKind, name: String = "", offset: MM, width: MM, height: MM, sill: MM) {
         self.id = id; self.wallId = wallId; self.kind = kind; self.name = name
@@ -602,6 +633,8 @@ public struct ProjectSettings: Codable, Hashable, Sendable {
     public var collisionWarnings: Bool = true
     public var defaultWallThickness: MM = 115
     public var defaultWallHeight: MM = 2500
+    /// Master lock of the building: walls, rooms (floors), skirting boards, doors and windows cannot be changed, furniture stays free.
+    public var buildingLocked: Bool = false
     /// Sun and sky of the 3D scene.
     public var lighting = LightingSettings()
     public init() {}
@@ -616,6 +649,7 @@ public struct Project: Codable, Hashable, Sendable {
     public var levels: [Level] = []
     public var walls: [Wall] = []
     public var rooms: [Room] = []
+    public var skirtings: [Skirting] = []
     public var openings: [Opening] = []
     public var dimensions: [Dimension] = []
     public var materials: [Material] = []

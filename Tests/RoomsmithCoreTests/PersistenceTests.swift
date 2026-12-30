@@ -20,6 +20,7 @@ struct PersistenceTests {
         p.settings.displayUnit = .m
         p.settings.snap.enabled = false; p.settings.snap.grid = 25; p.settings.snap.angleStep = 7.5
         p.settings.collisionWarnings = false; p.settings.defaultWallThickness = 175
+        p.settings.buildingLocked = true
         p.camera = CameraState(mode: .firstPerson, target: P3(-1200, 3400, 1600), distance: 4321, yawDeg: -12.5, pitchDeg: 0.1, fovDeg: 72.25)
 
         var l1 = Level(id: u(10), name: "Ground | floor", elevation: -300, height: 2600); l1.rev = 3
@@ -37,11 +38,11 @@ struct PersistenceTests {
         p.walls = [w1, w2]
 
         var room = Room(id: u(50), levelId: l1.id, name: "Küche | Essen \\ \r\n", points: [P2(-100, -100), P2(5000, -100), P2(5000, 4000)])
-        room.floorMaterialId = m2; room.showCeiling = true; room.rev = 9
+        room.floorMaterialId = m2; room.showCeiling = true; room.locked = true; room.rev = 9
         p.rooms = [room, Room(id: u(51), levelId: l2.id, name: "", points: [])]
 
         var door = Opening(id: u(60), wallId: w1.id, kind: .door, name: "Tür | 1", offset: 900, width: 900, height: 2050, sill: 0)
-        door.flipped = true; door.inward = false; door.frameMaterialId = m1
+        door.flipped = true; door.inward = false; door.frameMaterialId = m1; door.locked = true
         p.openings = [door, Opening(id: u(61), wallId: w2.id, kind: .window, offset: 2000, width: 1200, height: 1300, sill: 900)]
 
         var dim = Dimension(id: u(70), levelId: l1.id, a: P2(-5, -6), b: P2(7, 8), offset: -300); dim.rev = 1
