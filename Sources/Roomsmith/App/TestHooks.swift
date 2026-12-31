@@ -5,7 +5,7 @@ import SwiftUI
 /// Environment hooks for checks without simulated input. They only act under `ROOMSMITH_TEST_MODE`.
 ///
 /// - `ROOMSMITH_HIDE=sidebar,inspector,statusbar`: start with these panels hidden (seeded in `AppDefaults.store`, so they
-///   are hidden from the first frame).
+///   are hidden from the first frame); `plan` leaves only the 3D view.
 /// - `ROOMSMITH_SIDEBAR_TAB=levels|objects|catalog`: open the sidebar on this tab (seeded in `AppDefaults.store`).
 /// - `ROOMSMITH_APPEARANCE=dark|light`: force the app appearance (this process only).
 /// - `ROOMSMITH_WINDOW_SIZE=1000x700`: content size of the main window in points.
@@ -23,6 +23,8 @@ import SwiftUI
 /// - `ROOMSMITH_LIBRARY_COLLAPSE=<category name>[,...]`: starts with these categories (or "My furniture") folded;
 /// - `ROOMSMITH_SELECT=first|<name>`: shortly after launch select the first object of the active level (furniture
 ///   preferred) or the first one whose title contains `<name>`, so the inspector shows in pictures.
+/// - `ROOMSMITH_TOOL=<EditorTool>` (e.g. `wall`) and `ROOMSMITH_SCENE_MODE=orbit|free|top|aerial|firstPerson`: shortly after
+///   launch switch to this tool or camera mode, so the key hints of that state show in pictures.
 /// - `ROOMSMITH_SHOW_PRESENTER=1`: open the presenter sheet; `=start` also starts presenting plan + 3D side by side
 ///   (loopback only under test mode) and opens the sheet once the preview runs.
 @MainActor
@@ -62,6 +64,15 @@ enum TestHooks {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(2.5))
                 select(wanted, in: model)
+            }
+        }
+        let tool = env["ROOMSMITH_TOOL"].flatMap(EditorTool.init(rawValue:))
+        let sceneMode = env["ROOMSMITH_SCENE_MODE"].flatMap(SceneViewMode.init(rawValue:))
+        if tool != nil || sceneMode != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(3))
+                if let tool { model.tool = tool }
+                if let sceneMode { SceneSnapshot.liveView(for: model)?.renderer.setViewMode(sceneMode) }
             }
         }
         if let base = env["ROOMSMITH_SNAPSHOT"], !base.isEmpty {

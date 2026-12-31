@@ -12,7 +12,6 @@ import simd
 /// the mouse and the controller once per frame and writes the result into the camera rig.
 @MainActor
 final class WalkController {
-    static let doorReach = 1500.0
     static let doorSeconds = 0.6
 
     private unowned let renderer: SceneRenderer
@@ -34,6 +33,8 @@ final class WalkController {
     private var padDoorDown = false
     private var lastHud: WalkHUDInfo?
     private var scaleClock = 1.0
+    private var aimClock = 1.0
+    private var aiming = false
     private var scaleDepth = 3000.0
 
     private struct ColliderKey: Equatable {
@@ -158,7 +159,7 @@ final class WalkController {
             r.pitch += ly * s.controllerSensitivity * dt * (s.invertY ? -1 : 1)
             if pad.buttonB.isPressed { crouch = true }
             let a = pad.buttonA.isPressed
-            if a, !padDoorDown { _ = toggleNearestOpening() }
+            if a, !padDoorDown { _ = workAimedTarget() }
             padDoorDown = a
         }
 
@@ -263,64 +264,45 @@ final class WalkController {
         setOpening(id, mode: .turn, open: open) != .closed
     }
 
-    /// The closest openable door or window in front of the eye within reach: id and distance, or nil.
-    func nearestOpenableInView() -> (id: UUID, distance: Double)? {
+    /// The door, window or furniture piece with several states under the crosshair (or under `point`), within reach. Whatever
+    /// the ray hits first hides what is behind it. An open one is hit at its leaf, or through the free opening when nothing
+    /// else to work is in line.
+    func aimedTarget(at point: SIMD2<Double>? = nil) -> UUID? {
+        let rig = renderer.camera.rig
+        let ray = point.map { renderer.ray(at: $0) } ?? (origin: rig.eye, dir: rig.forward)
+        var doorway: PickIndex.Hit?
+        let hit = renderer.pickNearest(origin: ray.origin, dir: ray.dir, poses: openings) {
+            if $0.t < doorway?.t ?? .infinity { doorway = $0 }
+        }
+        if let hit {
+            if canWork(hit) { return hit.id }
+            // Inside an open cabinet: its shelves, back or contents stand for the cabinet, measured at its front.
+            let bodies = renderer.pickIndex.bodies(around: hit, origin: ray.origin, dir: ray.dir, project: renderer.model.project)
+            if let body = bodies.filter(canWork).min(by: { $0.t < $1.t }) { return body.id }
+        }
+        if let doorway, doorway.t < hit?.t ?? .infinity, canWork(doorway) { return doorway.id }
+        return nil
+    }
+
+    private func canWork(_ hit: PickIndex.Hit) -> Bool {
+        guard hit.t <= WalkAim.reachMm, hit.levelId == renderer.model.activeLevelId else { return false }
         let p = renderer.model.project
-        let rig = renderer.camera.rig
-        let eye = V2(rig.target.x, rig.target.y)
-        let fwd = V2(rig.flatForward.x, rig.flatForward.y)
-        var best: (UUID, Double)?
-        for o in p.openings where o.kind != .opening {
-            guard let w = p.wall(o.wallId), w.levelId == renderer.model.activeLevelId, let level = p.level(w.levelId),
-                  let sig = OpeningSignature(o, wall: w), sig.movable else { continue }
-            let a: V2, b: V2
-            if o.kind == .door {
-                guard let pl = Meshes.doorLeafPlacement(o, wall: w, baseZ: level.elevation) else { continue }
-                a = V2(pl.hinge.x, pl.hinge.y)
-                b = a + V2(cos(pl.closedYawDeg * .pi / 180), sin(pl.closedYawDeg * .pi / 180)) * pl.leafWidth
-            } else {
-                let ps = Meshes.windowSashes(o, wall: w, baseZ: level.elevation).map(\.placement)
-                guard let first = ps.first, let last = ps.last else { continue }
-                let f = V2(first.pivot.x, first.pivot.y), l = V2(last.pivot.x, last.pivot.y)
-                let d = V2(cos(last.closedYawDeg * .pi / 180), sin(last.closedYawDeg * .pi / 180)) * last.width
-                a = f; b = (simd_length(l + d - f) > simd_length(l - f)) ? l + d : l
-            }
-            let ab = b - a
-            let t = min(max(simd_dot(eye - a, ab) / max(simd_dot(ab, ab), 1), 0), 1)
-            let near = a + ab * t
-            let dist = simd_length(near - eye)
-            guard dist <= Self.doorReach else { continue }
-            let toMid = (a + ab * 0.5) - eye
-            let len = simd_length(toMid)
-            if len > 400, simd_dot(toMid / len, fwd) < 0.34 { continue }
-            if best == nil || dist < best!.1 { best = (o.id, dist) }
-        }
-        return best.map { (id: $0.0, distance: $0.1) }
+        if let o = p.opening(hit.id) { return OpeningSignature(o, wall: p.wall(o.wallId))?.movable ?? false }
+        return WalkFurnitureState.canSwitch(hit.id, in: p)
     }
 
-    /// The closest furniture piece with several states in front of the eye within reach.
-    func nearestStateFurnitureInView() -> (id: UUID, distance: Double)? {
-        let rig = renderer.camera.rig
-        return WalkFurnitureState.nearest(project: renderer.model.project, levelId: renderer.model.activeLevelId,
-                                          eye: V2(rig.target.x, rig.target.y), forward: V2(rig.flatForward.x, rig.flatForward.y),
-                                          reachMm: Self.doorReach)
-    }
-
-    /// Works the nearest target in view: an opening turns (or tilts when `tilt` is set; doors only turn), a furniture piece
-    /// with several states switches to its next state through the command engine (undoable). The nearer one wins; a tie goes
-    /// to the opening.
+    /// Works the aimed target only: an opening turns (or tilts when `tilt` is set; doors only turn), a furniture piece with
+    /// several states switches to its next state through the command engine (undoable).
     @discardableResult
-    func toggleNearestOpening(tilt: Bool = false) -> Bool {
-        let opening = nearestOpenableInView()
-        if let furniture = nearestStateFurnitureInView(), opening.map({ furniture.distance < $0.distance }) ?? true {
-            let p = renderer.model.project
-            guard let inst = p.instance(furniture.id), let def = p.definition(inst.definitionId),
+    func workAimedTarget(at point: SIMD2<Double>? = nil, tilt: Bool = false) -> Bool {
+        guard let id = aimedTarget(at: point) else { return false }
+        let p = renderer.model.project
+        if let inst = p.instance(id) {
+            guard let def = p.definition(inst.definitionId),
                   let next = WalkFurnitureState.nextStateId(for: inst, definition: def) else { return false }
-            return renderer.model.perform("Change State") { try $0.activateState([furniture.id], stateId: next) }
+            return renderer.model.perform("Change State") { try $0.activateState([id], stateId: next) }
         }
-        guard let id = opening?.id else { return false }
-        let isDoor = renderer.model.project.opening(id)?.kind == .door
-        setOpening(id, mode: tilt && !isDoor ? .tilt : .turn, open: nil)
+        setOpening(id, mode: tilt && p.opening(id)?.kind != .door ? .tilt : .turn, open: nil)
         return true
     }
 
@@ -344,11 +326,11 @@ final class WalkController {
     func applyPose(_ id: UUID) {
         guard let o = renderer.model.project.opening(id), let frame = renderer.wallNodes[o.wallId]?.frames[id] else { return }
         let pose = openings.pose(id)
-        let p = pose.progress
-        let e = p * p * (3 - 2 * p)
+        let e = WalkAim.eased(pose.progress)
         if let leaf = frame.leaf {
             let yaw = leaf.closedYaw + (leaf.openYaw - leaf.closedYaw) * e
             leaf.pivot.orientation = simd_quatf(angle: Float(yaw * .pi / 180), axis: SIMD3(0, 0, 1))
+            leaf.pivot.position = SIMD3<Float>(leaf.hinge + leaf.slide * e)
         }
         for s in frame.sashes {
             let turn = pose.mode == .turn ? e : 0
@@ -397,12 +379,17 @@ final class WalkController {
             let pt = 1000 / max(perPoint, 0.001)
             if pt >= 12, pt <= Double(renderer.camera.viewSize.width) * 0.9 { scalePt = Int(pt.rounded()) }
         }
+        aimClock += dt
+        if aimClock >= 0.05 {
+            aimClock = 0
+            aiming = aimedTarget() != nil
+        }
         let calibrated: Bool
         if case .calibrated = s.fovMode { calibrated = true } else { calibrated = false }
         let info = WalkHUDInfo(eyeMm: Int(motion.eyeHeightMm(settings: s).rounded()),
                                speedTenthsMps: Int((speedMps * 10).rounded()), fovDeg: Int(renderer.camera.rig.fov.rounded()),
                                calibrated: calibrated, crouching: crouching, locked: pointerLocked,
-                               scalePoints: scalePt, scaleDepthDm: Int((scaleDepth / 100).rounded()))
+                               scalePoints: scalePt, scaleDepthDm: Int((scaleDepth / 100).rounded()), aiming: aiming)
         if info != lastHud {
             lastHud = info
             renderer.ui?.walk = info

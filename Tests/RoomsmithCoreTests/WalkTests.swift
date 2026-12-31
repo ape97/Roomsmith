@@ -616,56 +616,37 @@ struct WalkToolTests {
         return d
     }
 
-    private func scene(_ defs: [FurnitureDefinition], at positions: [P3]) -> (Project, UUID, [FurnitureInstance]) {
+    @Test func onlyShownUnlockedPiecesWithSeveralStatesSwitch() {
+        let a = wardrobe(states: 2), plain = wardrobe(states: 1)
         var p = Project.empty(name: "S")
-        let lvl = p.levels[0].id
-        p.definitions = defs
-        p.instances = zip(defs, positions).map { FurnitureInstance(definitionId: $0.id, levelId: lvl, name: $0.name, position: $1) }
-        return (p, lvl, p.instances)
-    }
-
-    private let east = V2(1, 0)
-
-    @Test func picksTheNearestInViewAndIgnoresPiecesWithoutStates() {
-        let plain = boxDef(1000, 500, 2000), a = wardrobe(states: 2), b = wardrobe(states: 2)
-        // Eye at the origin looking east; plain is closest, a centre at x = 1500 (1000 mm edge gap), b further.
-        let (p, lvl, insts) = scene([plain, a, b], at: [P3(600, 0, 0), P3(1500, 0, 0), P3(2200, 0, 0)])
-        let hit = WalkFurnitureState.nearest(project: p, levelId: lvl, eye: V2(0, 0), forward: east, reachMm: 1500)
-        #expect(hit?.id == insts[1].id)
-        #expect(abs((hit?.distance ?? 0) - 1000) < 1e-6)
-    }
-
-    @Test func respectsReachAndLevel() {
-        let (p, lvl, _) = scene([wardrobe(states: 2)], at: [P3(2600, 0, 0)])
-        #expect(WalkFurnitureState.nearest(project: p, levelId: lvl, eye: V2(0, 0), forward: east, reachMm: 1500) == nil)
-        #expect(WalkFurnitureState.nearest(project: p, levelId: lvl, eye: V2(1200, 0), forward: east, reachMm: 1500) != nil)
-        #expect(WalkFurnitureState.nearest(project: p, levelId: UUID(), eye: V2(1200, 0), forward: east, reachMm: 1500) == nil)
-    }
-
-    @Test func viewConeAppliesBeyond400ButNotClose() {
-        let (p, lvl, _) = scene([wardrobe(states: 2)], at: [P3(0, 1000, 0)])
-        // Behind the walker's right side: not in view from 1000 mm away looking east ...
-        #expect(WalkFurnitureState.nearest(project: p, levelId: lvl, eye: V2(0, 0), forward: east, reachMm: 1500) == nil)
-        // ... in view when looking at it ...
-        #expect(WalkFurnitureState.nearest(project: p, levelId: lvl, eye: V2(0, 0), forward: V2(0, 1), reachMm: 1500) != nil)
-        // ... and always in reach when standing next to it (centre within 400 mm).
-        #expect(WalkFurnitureState.nearest(project: p, levelId: lvl, eye: V2(0, 700), forward: V2(0, -1), reachMm: 1500) != nil)
-    }
-
-    @Test func hiddenAndLockedPiecesAreSkipped() {
-        func hit(_ p: Project, _ lvl: UUID) -> UUID? {
-            WalkFurnitureState.nearest(project: p, levelId: lvl, eye: V2(0, 0), forward: east, reachMm: 1500)?.id
-        }
-        var (p, lvl, _) = scene([wardrobe(states: 2)], at: [P3(1000, 0, 0)])
-        #expect(hit(p, lvl) != nil)
+        p.definitions = [a, plain]
+        p.instances = [a, plain].map { FurnitureInstance(definitionId: $0.id, levelId: p.levels[0].id, name: $0.name, position: P3(0, 0, 0)) }
+        let id = p.instances[0].id
+        #expect(WalkFurnitureState.canSwitch(id, in: p))
+        #expect(!WalkFurnitureState.canSwitch(p.instances[1].id, in: p))
+        #expect(!WalkFurnitureState.canSwitch(UUID(), in: p))
         p.instances[0].locked = true
-        #expect(hit(p, lvl) == nil)
+        #expect(!WalkFurnitureState.canSwitch(id, in: p))
         p.instances[0].locked = false
         p.levels[0].locked = true
-        #expect(hit(p, lvl) == nil)
+        #expect(!WalkFurnitureState.canSwitch(id, in: p))
         p.levels[0].locked = false
         p.instances[0].visible = false
-        #expect(hit(p, lvl) == nil)
+        #expect(!WalkFurnitureState.canSwitch(id, in: p))
+    }
+
+    @Test func statesOfHiddenPartsDoNotSwitch() {
+        var d = wardrobe(states: 2)
+        let part = d.components[0].id
+        d.states[1].poses = [part: ComponentPose(position: P3(500, 0, 0))]
+        d.optionGroups = [OptionGroup(name: "Doors", choices: [OptionChoice(name: "With"),
+                                                               OptionChoice(name: "Without", effects: [part: OptionEffect(visible: false)])])]
+        var p = Project.empty(name: "S")
+        p.definitions = [d]
+        p.instances = [FurnitureInstance(definitionId: d.id, levelId: p.levels[0].id, name: "W", position: P3(0, 0, 0))]
+        #expect(WalkFurnitureState.canSwitch(p.instances[0].id, in: p))
+        p.instances[0].optionSelection = [d.optionGroups[0].id: d.optionGroups[0].choices[1].id]
+        #expect(!WalkFurnitureState.canSwitch(p.instances[0].id, in: p))
     }
 
     @Test func cyclesInDefinitionOrderAndWraps() {

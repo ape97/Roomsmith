@@ -113,6 +113,9 @@ final class SceneRenderer {
     var spaceHeld = false
     /// Space pressed while a furniture drag runs: fine move (slow pointer, no snapping or contact stops). See `FineMotion`.
     var fineHeld = false
+    /// E is held down in first person (it acts once per press); only lights its keycap.
+    var doorKeyHeld = false
+    let hintSelection = HintSelectionCache()
     /// Hand state seen at the last `handModeDidChange`, to notice tool changes made elsewhere (toolbar, plan).
     var lastHandActive = false
     /// Measure tool (see SceneRenderer+Measure): the clicked points, the cursor preview and the overlay that draws them.
@@ -363,7 +366,7 @@ final class SceneRenderer {
                 let leafEntity = ModelEntity(mesh: lb.mesh, materials: [])
                 pivot.addChild(leafEntity)
                 fe.addChild(pivot)
-                frame.leaf = DoorLeafNode(pivot: pivot, model: leafEntity, used: lb.used, closedYaw: pl.closedYawDeg, openYaw: pl.openYawDeg)
+                frame.leaf = DoorLeafNode(pivot: pivot, model: leafEntity, used: lb.used, placement: pl)
             }
             for sash in sashes {
                 guard let sb = SceneMeshes.resource(from: sash.mesh, slotOf: SceneRenderer.openingSlot, tile: { _ in 1000 }) else { continue }

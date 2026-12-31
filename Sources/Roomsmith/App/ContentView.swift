@@ -141,7 +141,7 @@ struct ContentView: View {
             } label: {
                 Label(detached ? "Dock 3D" : "3D Window", systemImage: detached ? "rectangle.on.rectangle" : "macwindow.badge.plus")
             }
-            .help(detached ? "Dock the 3D view back into this window" : "Open the 3D view in a separate window")
+            .help(detached ? "Dock the 3D view back into this window" : "Open the 3D view in a separate window (⌥⌘3)")
             .accessibilityIdentifier("detach3DButton")
         }
         ToolbarItem(id: "present", placement: .primaryAction) {
@@ -151,12 +151,12 @@ struct ContentView: View {
             Button { model.showAgentPanel = true } label: {
                 Label("Agents", systemImage: model.store.agentWriteEnabled ? "sparkles" : "lock")
             }
-            .help("Agent access and activity")
+            .help("Agent access and activity (⌥⌘A)")
             .accessibilityIdentifier("agentsButton")
         }
         ToolbarItem(id: "inspector", placement: .primaryAction) {
             Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
-                .help("Show or hide the inspector")
+                .help("Show or hide the inspector (⌥⌘I)")
                 .accessibilityIdentifier("inspectorButton")
         }
     }
@@ -176,6 +176,7 @@ struct ContentView: View {
                 case "sidebar": showSidebar = false
                 case "inspector": showInspector = false
                 case "statusbar": showStatusBar = false
+                case "plan": model.layout = .scene
                 default: break
                 }
             })
@@ -217,7 +218,7 @@ private struct ToolPicker: View {
         }
         .padding(2)
         .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
-        .help("Drawing tool")
+        // No `.help` here: in a toolbar item an outer tooltip replaces those of the buttons inside.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("toolPicker")
     }
@@ -231,7 +232,7 @@ private struct BuildingLockButton: View {
         Toggle(isOn: Binding(get: { locked }, set: { model.setBuildingLocked($0) })) {
             Label("Lock Building", systemImage: locked ? "lock.fill" : "lock.open")
         }
-        .help(AppModel.buildingLockHelp(locked))
+        .help(AppModel.buildingLockHelp(locked) + " (⇧⌘L)")
         .accessibilityIdentifier("lockBuildingButton")
     }
 }
@@ -247,7 +248,7 @@ private struct LayoutPicker: View {
         .pickerStyle(.segmented)
         .labelStyle(.iconOnly)
         .disabled(workspace.compare != nil)
-        .help("Show plan, 3D or both")
+        .help("Show plan + 3D (⌘1), the plan only (⌘2) or 3D only (⌘3)")
         .accessibilityIdentifier("layoutPicker")
     }
 }
@@ -279,7 +280,7 @@ private struct PresentButton: View {
         Button { model.showPresenter.toggle() } label: {
             Label("Present", systemImage: model.presenter?.isPresenting == true ? "tv.fill" : "tv")
         }
-        .help("Show the plan or 3D view on an Apple TV or another screen")
+        .help("Show the plan or 3D view on an Apple TV or another screen (⌥⌘P)")
         .accessibilityIdentifier("presentButton")
     }
 }
@@ -311,10 +312,21 @@ struct StatusBar: View {
                 Text(s).foregroundStyle(.secondary).lineLimit(2).help(s)
             }
             Spacer()
+            if let version = SelfUpdate.shared.notice.version {
+                Button { SelfUpdate.shared.checkManually() } label: {
+                    Label("Update to \(version)", systemImage: "arrow.down.circle")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+                .help("Show what is new in Roomsmith \(version) and install it")
+                .accessibilityIdentifier("statusUpdate")
+            }
             if let c = model.cursorPoint {
                 Text("x \(c.x)  y \(c.y) mm").monospacedDigit().foregroundStyle(.secondary)
+                    .help("Pointer position on the plan, from the project origin")
             }
-            if !model.selection.isEmpty { Text("\(model.selection.count) selected").foregroundStyle(.secondary) }
+            if !model.selection.isEmpty { Text("\(model.selection.count) selected").foregroundStyle(.secondary)
+                .help("Selected objects (Esc clears the selection)") }
             // Always visible, so the lock can be seen and switched even when the toolbar item was removed.
             Button { model.setBuildingLocked(!model.buildingLocked) } label: {
                 Label(model.buildingLocked ? "Building locked" : "Building unlocked",
@@ -322,10 +334,11 @@ struct StatusBar: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(model.buildingLocked ? Color.accentColor : Color.secondary)
-            .help(AppModel.buildingLockHelp(model.buildingLocked))
+            .help(AppModel.buildingLockHelp(model.buildingLocked) + " (⇧⌘L)")
             .accessibilityIdentifier("statusBuildingLock")
-            Text(model.activeLevel?.name ?? "").foregroundStyle(.secondary)
+            Text(model.activeLevel?.name ?? "").foregroundStyle(.secondary).help("Active level")
             Text("rev \(model.project.revision)").monospacedDigit().foregroundStyle(.secondary)
+                .help("Revision: goes up with every change of the project")
         }
         .font(.caption)
         .padding(.horizontal, 14).padding(.vertical, 6)

@@ -9,10 +9,11 @@ struct MMField: View {
     @Binding var value: MM
     /// Positions use the coordinate range; sizes pass `sizeLimit`.
     var range: ClosedRange<MM> = -coordinateLimit ... coordinateLimit
+    var tip: String?
     var body: some View {
         HStack(spacing: 4) {
             Text(label).font(.caption).foregroundStyle(.secondary).frame(width: 14, alignment: .trailing)
-            LengthField(title: label, value: value, unit: .mm, range: range, compact: true) { value = $0; return true }
+            LengthField(title: label, value: value, unit: .mm, range: range, compact: true, tip: tip) { value = $0; return true }
                 .frame(minWidth: 52)
         }
     }
@@ -26,6 +27,7 @@ struct DegField: View {
             Text(label).font(.caption).foregroundStyle(.secondary).frame(width: 14, alignment: .trailing)
             TextField(label, value: $value, format: .number.precision(.fractionLength(0...2)).grouping(.never))
                 .textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(minWidth: 52)
+                .help("Rotation around the \(label) axis in degrees")
         }
     }
 }
@@ -36,9 +38,9 @@ struct P3Fields: View {
     var body: some View {
         LabeledContent(title) {
             HStack {
-                MMField(label: "X", value: $value.x)
-                MMField(label: "Y", value: $value.y)
-                MMField(label: "Z", value: $value.z)
+                MMField(label: "X", value: $value.x, tip: "\(title): X coordinate, cm and m are understood")
+                MMField(label: "Y", value: $value.y, tip: "\(title): Y coordinate, cm and m are understood")
+                MMField(label: "Z", value: $value.z, tip: "\(title): Z coordinate, cm and m are understood")
             }
         }
     }
@@ -77,6 +79,7 @@ struct BuilderComponentsPane: View {
                         Spacer()
                         if !c.visible { Image(systemName: "eye.slash").foregroundStyle(.secondary) }
                     }
+                    .help("Edit this part")
                     .tag(c.id)
                 }
             }
@@ -124,27 +127,31 @@ struct BuilderComponentsPane: View {
         let c = binding(id)
         VStack(alignment: .leading, spacing: 8) {
             TextField("Name", text: c.name).textFieldStyle(.roundedBorder)
+                .help("Name of the part")
             Picker("Shape", selection: c.shape) {
                 ForEach(PrimitiveShape.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }
+            .help("Basic form of the part")
             if c.wrappedValue.shape == .mesh {
                 Picker("Mesh asset", selection: c.meshAssetId) {
                     Text("None").tag(UUID?.none)
                     ForEach(assets.filter { $0.kind == .mesh }) { Text($0.originalName).tag(UUID?.some($0.id)) }
                 }
+                .help("Imported 3D model used for this part")
             }
             P3Fields(title: "Position (mm)", value: c.position)
             LabeledContent("Size (mm)") {
                 HStack {
-                    MMField(label: "W", value: c.size.width, range: sizeLimit)
-                    MMField(label: "D", value: c.size.depth, range: sizeLimit)
-                    MMField(label: "H", value: c.size.height, range: sizeLimit)
+                    MMField(label: "W", value: c.size.width, range: sizeLimit, tip: "Part width in mm; cm and m are understood")
+                    MMField(label: "D", value: c.size.depth, range: sizeLimit, tip: "Part depth in mm; cm and m are understood")
+                    MMField(label: "H", value: c.size.height, range: sizeLimit, tip: "Part height in mm; cm and m are understood")
                 }
             }
             R3Fields(title: "Rotation (°)", value: c.rotation)
             Toggle("Custom pivot", isOn: Binding(
                 get: { c.wrappedValue.pivot != nil },
                 set: { c.wrappedValue.pivot = $0 ? c.wrappedValue.position : nil }))
+                .help("Rotate around your own point instead of the part centre")
             if c.wrappedValue.pivot != nil {
                 P3Fields(title: "Pivot (mm)", value: Binding(get: { c.wrappedValue.pivot ?? .zero }, set: { c.wrappedValue.pivot = $0 }))
             }
@@ -152,7 +159,9 @@ struct BuilderComponentsPane: View {
                 Text("None").tag(UUID?.none)
                 ForEach(materials) { Text($0.name).tag(UUID?.some($0.id)) }
             }
+            .help("Material of this part")
             Toggle("Visible", isOn: c.visible)
+                .help("Show this part in the base pose")
         }
     }
 

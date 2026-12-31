@@ -35,6 +35,8 @@ public protocol AgentAppContext: AnyObject {
     var libraryBridge: AgentLibraryBridge? { get }
     /// Analyses reference photos for `library.create_from_photo` (Vision on device). Nil without the app; the tool then answers UNSUPPORTED.
     var photoProvider: (any FurnitureFromPhotoProvider)? { get }
+    /// The self-updater. Nil in development and test runs; `app.check_update` and `app.install_update` then answer UNSUPPORTED.
+    var updateBridge: AgentUpdateBridge? { get }
 }
 
 extension AgentAppContext {
@@ -70,7 +72,7 @@ public final class ToolRegistry {
         self.store = store
         self.context = context
         self.auditLog = auditLog
-        let all = AppTools.specs() + ProjectTools.specs() + SceneTools.specs() + GeometryTools.specs()
+        let all = AppTools.specs() + UpdateTools.specs() + ProjectTools.specs() + SceneTools.specs() + GeometryTools.specs()
             + CatalogTools.specs() + FurnitureTools.specs() + CameraTools.specs() + HistoryTools.specs() + ExportTools.specs()
             + ReportTools.specs() + BackgroundTools.specs() + ViewTools.specs() + RenderTools.specs()
             + MaterialTools.specs() + FurnitureDesignTools.specs() + DimensionTools.specs() + WalkTools.specs()
@@ -92,7 +94,8 @@ public final class ToolRegistry {
         let started = ContinuousClock.now
         let response: AgentResponse
         do {
-            response = .success(id: request.id, try await execute(request))
+            response = .success(id: request.id, UpdateTools.addNotice(to: try await execute(request), tool: request.tool,
+                                                                      clientId: request.clientId, bridge: context.updateBridge))
         } catch {
             response = .failure(id: request.id, Self.agentError(error))
         }
@@ -293,8 +296,17 @@ enum AppTools {
                     "lastSeq": .int(env.store.lastSeq),
                 ])
             },
-            .read(agentListToolsName, "All tools with their JSON schema (array of descriptors).") { env, _ in
-                try JSONValue(encoding: env.registry.descriptors)
+            .read(agentListToolsName, "All tools with their JSON schema (array of descriptors). Pass `names` to get only those.",
+                  ["names": S.arr("Tool names; default all tools.", items: S.str("Tool name, e.g. scene.move_objects."))]) { env, a in
+                let all = env.registry.descriptors
+                guard let names = try a.stringList("names") else { return try JSONValue(encoding: all) }
+                let unknown = names.filter { env.registry.spec($0) == nil }
+                guard unknown.isEmpty else {
+                    throw AgentError(code: AgentError.unknownTool,
+                                     message: "Unknown tool \(unknown.map { "'\($0)'" }.joined(separator: ", ")). Call app.list_tools without names for the available tools.",
+                                     details: .object(["tools": .array(unknown.map { .string($0) })]))
+                }
+                return try JSONValue(encoding: all.filter { names.contains($0.name) })
             },
             .asyncRead("app.subscribe_changes",
                        "Long poll for document changes. Pass the `latestSeq` of the previous answer as afterSeq; the call returns as soon as events exist or after timeoutMs. Without afterSeq it returns immediately with the current latestSeq. `truncated` means events were dropped or the app restarted: re-read the scene.",
@@ -328,15 +340,19 @@ enum AppTools {
     @MainActor
     private static func batchSpec() -> ToolSpec {
         .write("app.batch",
-               "Runs several mutating tools atomically: one undo step, one revision. If any step fails nothing changes and the error names the step. Later steps may use ids that earlier steps created by passing `id` to the create tools. Not allowed as steps: app.batch, history.*, project.save, camera.set_state, read tools.",
+               "Runs several mutating tools atomically: one undo step, one revision. If any step fails nothing changes and the error names the step. Later steps may use ids that earlier steps created by passing `id` to the create tools. Not allowed as steps: app.batch, history.*, project.save, camera.set_state, read tools. With `check` the answer also lists which clearance or collision findings the steps add and resolve (also with dryRun).",
                ["steps": S.arr("Steps in order.", items: S.obj("One step.", ["tool": S.str("Tool name, e.g. scene.move_objects."),
-                                                                              "arguments": S.obj("Arguments of that tool.")], required: ["tool"]))],
+                                                                              "arguments": S.obj("Arguments of that tool.")], required: ["tool"])),
+                "check": S.arr("Compare these checks before and after the steps.",
+                               items: S.str("Check name.", values: BatchCheck.names))],
                required: ["steps"]) { p, env, a in
             let steps = try a.requireArray("steps")
             guard !steps.isEmpty else { throw ToolError.invalid("steps", "must contain at least one step") }
             guard steps.count <= ToolRegistry.maxBatchSteps else {
                 throw ToolError.invalid("steps", "at most \(ToolRegistry.maxBatchSteps) steps per batch")
             }
+            let checks = try BatchCheck.parse(a)
+            let before = p
             var results: [JSONValue] = []
             for (i, step) in steps.enumerated() {
                 let tool = step["tool"]?.stringValue
@@ -348,7 +364,9 @@ enum AppTools {
                     throw ToolRegistry.stepError(ToolRegistry.agentError(error), index: i, tool: tool)
                 }
             }
-            return .object(["steps": .array(results)])
+            var out: [String: JSONValue] = ["steps": .array(results)]
+            if !checks.isEmpty { out["check"] = BatchCheck.compare(checks, before: before, after: p) }
+            return .object(out)
         }
     }
 }

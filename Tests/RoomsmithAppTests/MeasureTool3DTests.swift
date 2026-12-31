@@ -64,7 +64,7 @@ struct MeasureTool3DTests {
         }
         #expect(!EditorTool.pickerTools.contains(.calibrate))
         #expect(EditorTool.wall.help(in: .scene).contains("plan view"))
-        #expect(EditorTool.wall.help(in: .plan) == EditorTool.wall.title)
+        #expect(EditorTool.wall.help(in: .plan).hasPrefix("Wall: "))
     }
 
     @Test func switchingTo3DOnlyFallsBackToSelectForAPlanTool() async throws {

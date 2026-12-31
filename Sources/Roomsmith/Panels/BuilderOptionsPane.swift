@@ -49,6 +49,7 @@ struct BuilderOptionsPane: View {
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(groupId == g.id ? Color.accentColor.opacity(0.15) : .clear)
                     .contentShape(Rectangle())
+                    .help("Edit the choices of \(g.name)")
                     .onTapGesture { select(g) }
                     .focusable()
                     .onKeyPress(.space) { select(g); return .handled }
@@ -61,7 +62,9 @@ struct BuilderOptionsPane: View {
             HStack {
                 Button("Add Group") { addGroup() }
                     .disabled(def.optionGroups.count >= OptionGroup.maxPerDefinition)
+                    .help(def.optionGroups.count >= OptionGroup.maxPerDefinition ? "The maximum number of option groups is reached" : "Add an option such as colour or handle, with two choices")
                 Button("Delete") { deleteGroup() }.disabled(groupId == nil)
+                    .help(groupId == nil ? "Select an option group first" : "Delete the selected option group")
             }
         }
     }
@@ -92,6 +95,7 @@ struct BuilderOptionsPane: View {
         let g = def.optionGroups[gi]
         VStack(alignment: .leading, spacing: 8) {
             TextField("Group name", text: $def.optionGroups[gi].name).textFieldStyle(.roundedBorder)
+                .help("Name of the option, shown in the inspector")
             Text("Choices").font(.subheadline.weight(.semibold))
             VStack(spacing: 0) {
                 ForEach(g.choices) { c in
@@ -104,6 +108,7 @@ struct BuilderOptionsPane: View {
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(choiceId == c.id ? Color.accentColor.opacity(0.15) : .clear)
                     .contentShape(Rectangle())
+                    .help("Edit what \(c.name) changes")
                     .onTapGesture { choiceId = c.id }
                     .focusable()
                     .onKeyPress(.space) { choiceId = c.id; return .handled }
@@ -116,15 +121,19 @@ struct BuilderOptionsPane: View {
             HStack {
                 Button("Add Choice") { addChoice(gi) }
                     .disabled(g.choices.count >= OptionGroup.maxChoices)
+                    .help(g.choices.count >= OptionGroup.maxChoices ? "The maximum number of choices is reached" : "Add another choice to this option")
                 Button("Delete") { deleteChoice(gi) }
                     .disabled(choiceIndex(gi) == nil || g.choices.count <= 1)
+                    .help(g.choices.count <= 1 ? "An option keeps at least one choice" : "Delete the selected choice")
             }
             if let ci = choiceIndex(gi) {
                 TextField("Choice name", text: $def.optionGroups[gi].choices[ci].name).textFieldStyle(.roundedBorder)
+                    .help("Name of this choice, shown in the inspector")
                 Toggle("Default choice", isOn: Binding(
                     get: { g.effectiveChoice(selected: nil)?.id == g.choices[ci].id },
                     set: { if $0 { def.optionGroups[gi].defaultChoiceId = g.choices[ci].id } }))
                     .disabled(g.effectiveChoice(selected: nil)?.id == g.choices[ci].id)
+                    .help(g.effectiveChoice(selected: nil)?.id == g.choices[ci].id ? "This is the default; pick another choice to change it" : "Use this choice for new pieces")
             }
         }
     }
@@ -154,7 +163,8 @@ struct BuilderOptionsPane: View {
                 let e = def.optionGroups[gi].choices[ci].effects[c.id] ?? OptionEffect()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(c.name).font(.callout)
-                    MaterialPicker(title: "Material", materials: materials, selection: e.materialId, defaultLabel: "No change") { m in
+                    MaterialPicker(title: "Material", materials: materials, selection: e.materialId, defaultLabel: "No change",
+                                   tip: "Material \(c.name) gets with this choice") { m in
                         update(gi, ci, c.id) { $0.materialId = m }
                     }
                     Picker("Visibility", selection: Binding(get: { e.visible }, set: { v in update(gi, ci, c.id) { $0.visible = v } })) {
@@ -162,6 +172,7 @@ struct BuilderOptionsPane: View {
                         Text("Shown").tag(Bool?.some(true))
                         Text("Hidden").tag(Bool?.some(false))
                     }
+                    .help("Show or hide \(c.name) with this choice")
                 }
                 .padding(6).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
             }

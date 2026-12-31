@@ -44,6 +44,7 @@ private struct TabItem: View {
         HStack(spacing: 5) {
             if isRight { Image(systemName: "rectangle.split.2x1").font(.caption2).foregroundStyle(.secondary) }
             Text(title).lineLimit(1)
+                .help("Switch to \(title); right-click for more")
             if model.store.isDirty { Circle().fill(.secondary).frame(width: 6, height: 6).help("Unsaved changes") }
             Button { workspace.closeWithConfirmation(model.id) } label: { Image(systemName: "xmark").font(.caption2) }
                 .buttonStyle(.borderless)
@@ -164,7 +165,9 @@ struct ComparisonSheet: View {
             } else {
                 HStack {
                     picker("Left", selection: $leftId, fallback: workspace.active.id)
+                        .help("Project shown in the left column")
                     picker("Right", selection: $rightId, fallback: workspace.rightModel?.id ?? workspace.compareCandidates.first?.id)
+                        .help("Project shown in the right column")
                 }
                 if let l, let r {
                     Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 6) {

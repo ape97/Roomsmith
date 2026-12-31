@@ -40,6 +40,7 @@ struct BuilderStatesPane: View {
                 Button("Add State from Current Pose") { addState() }
                     .help("Creates a state that starts as a copy of the pose shown in the preview")
                 Button("Delete") { deleteState() }.disabled(stateId == nil)
+                    .help(stateId == nil ? "Select a state first; the base pose cannot be deleted" : "Delete the selected state and its animations")
             }
         }
     }
@@ -54,6 +55,7 @@ struct BuilderStatesPane: View {
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(stateId == id ? Color.accentColor.opacity(0.15) : .clear)
         .contentShape(Rectangle())
+        .help("Show and edit this pose")
         .onTapGesture { stateId = id }
         .focusable()
         .onKeyPress(.space) { stateId = id; return .handled }
@@ -83,18 +85,21 @@ struct BuilderStatesPane: View {
     @ViewBuilder private func stateEditor(_ si: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("State name", text: $def.states[si].name).textFieldStyle(.roundedBorder)
+                .help("Name of the state, shown in the inspector")
             Toggle("Default state of new instances", isOn: Binding(
                 get: { def.defaultStateId == def.states[si].id },
                 set: { def.defaultStateId = $0 ? def.states[si].id : nil }))
+                .help("Newly placed pieces start in this state")
             Toggle("Override footprint size", isOn: Binding(
                 get: { def.states[si].size != nil },
                 set: { def.states[si].size = $0 ? def.size : nil }))
+                .help("Give this state its own width, depth and height")
             if def.states[si].size != nil {
                 LabeledContent("Size (mm)") {
                     HStack {
-                        MMField(label: "W", value: sizeBinding(si).width, range: sizeLimit)
-                        MMField(label: "D", value: sizeBinding(si).depth, range: sizeLimit)
-                        MMField(label: "H", value: sizeBinding(si).height, range: sizeLimit)
+                        MMField(label: "W", value: sizeBinding(si).width, range: sizeLimit, tip: "Footprint width of this state in mm")
+                        MMField(label: "D", value: sizeBinding(si).depth, range: sizeLimit, tip: "Footprint depth of this state in mm")
+                        MMField(label: "H", value: sizeBinding(si).height, range: sizeLimit, tip: "Footprint height of this state in mm")
                     }
                 }
             }
@@ -103,6 +108,7 @@ struct BuilderStatesPane: View {
                 Text("Choose…").tag(UUID?.none)
                 ForEach(def.components) { Text($0.name).tag(UUID?.some($0.id)) }
             }
+            .help("Part whose pose you change in this state")
             if let cid = selectedComponent, let c = def.components.first(where: { $0.id == cid }) {
                 poseEditor(si, c)
             }
@@ -123,12 +129,14 @@ struct BuilderStatesPane: View {
         Toggle("Override position", isOn: Binding(
             get: { pose.wrappedValue.position != nil },
             set: { pose.wrappedValue.position = $0 ? c.position : nil }))
+            .help("Move this part to a different place in this state")
         if pose.wrappedValue.position != nil {
             P3Fields(title: "Position (mm)", value: Binding(get: { pose.wrappedValue.position ?? c.position }, set: { pose.wrappedValue.position = $0 }))
         }
         Toggle("Override rotation", isOn: Binding(
             get: { pose.wrappedValue.rotation != nil },
             set: { pose.wrappedValue.rotation = $0 ? c.rotation : nil }))
+            .help("Turn this part differently in this state")
         if pose.wrappedValue.rotation != nil {
             R3Fields(title: "Rotation (°)", value: Binding(get: { pose.wrappedValue.rotation ?? c.rotation }, set: { pose.wrappedValue.rotation = $0 }))
             Text(c.pivot == nil ? "Rotates around the component centre. Set a custom pivot in the Components tab to swing it around an edge."
@@ -142,8 +150,10 @@ struct BuilderStatesPane: View {
             Text("Shown").tag(Bool?.some(true))
             Text("Hidden").tag(Bool?.some(false))
         }
+        .help("Whether this part is visible in this state; Inherit keeps the base setting")
         Button("Reset Pose of This Component") { pose.wrappedValue = ComponentPose() }
             .disabled(def.states[si].poses[c.id] == nil)
+            .help("Drop all overrides of this part in this state")
     }
 
     // MARK: Tracks
@@ -166,12 +176,14 @@ struct BuilderStatesPane: View {
                     HStack {
                         CommitField(title: "Duration in ms", value: t.durationMs, format: { String($0) },
                                     parse: { s in Int(s.trimmingCharacters(in: .whitespaces)).flatMap { (0...60_000).contains($0) ? $0 : nil } },
-                                    onCommit: { $t.durationMs.wrappedValue = $0; return true })
+                                    onCommit: { $t.durationMs.wrappedValue = $0; return true },
+                                    tip: "Animation time in milliseconds, 0 to 60000")
                             .frame(width: 70)
                         Text("ms").font(.caption).foregroundStyle(.secondary)
                         Picker("Easing", selection: $t.easing) {
                             ForEach(Easing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }.labelsHidden()
+                        .help("How the movement speeds up and slows down")
                     }
                 }
                 .padding(6).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
@@ -181,12 +193,15 @@ struct BuilderStatesPane: View {
                     Picker("From", selection: $trackFrom) {
                         ForEach(def.states) { Text($0.name).tag(UUID?.some($0.id)) }
                     }
+                    .help("State the animation starts from")
                     Picker("To", selection: $trackTo) {
                         ForEach(def.states) { Text($0.name).tag(UUID?.some($0.id)) }
                     }
+                    .help("State the animation ends in")
                 }
                 Button("Add Animation") { addTrack() }
                     .disabled(trackFrom == nil || trackTo == nil || trackFrom == trackTo)
+                    .help(trackFrom == nil || trackTo == nil || trackFrom == trackTo ? "Pick two different states" : "Animate the change between these two states")
             }
         }
         .onAppear { seedTrackPickers() }

@@ -1,6 +1,6 @@
 # Roomsmith agent tool API (MCP_API)
 
-Reference of all 122 tools an agent (Claude Code or any MCP client) can call. The same list is available at runtime
+Reference of all 124 tools an agent (Claude Code or any MCP client) can call. The same list is available at runtime
 from `app.list_tools` (JSON schemas included). Setup and example prompts: `AGENT_GUIDE.md`.
 
 Source of truth: `Sources/RoomsmithCore/Agent/Tools*.swift` and `ToolRegistry.swift`. The tool sections below were
@@ -85,7 +85,7 @@ An error has `code`, `message` (plain English, says what to do) and optional `de
 | `CONFLICT` | `expectedRevision` / `expectedObjectRevisions` no longer match. `details` lists the objects. Re-read, then retry. |
 | `LOCKED` | The object is locked (`scene.set_locked`). |
 | `WRITE_LOCKED` | The user switched off "Allow agents to change the project". Read-only tools and dry runs still work. |
-| `BUSY` | The user is currently dragging/editing an object this call would change (also multi-step undo/redo while any edit is in progress); `details.ids` names them. Nothing was changed; retry shortly. |
+| `BUSY` | The user is currently dragging/editing an object this call would change (also multi-step undo/redo while any edit is in progress); `details.ids` names them. Also `app.install_update` while the updater is checking, waiting, asking or downloading, or while a dialog is open. Nothing was changed; retry shortly. |
 | `NO_FILE` | `project.save` or `catalog.import_model` on a project that has no file yet (use `project.save_as` first). |
 | `UNAUTHORIZED`, `NOT_RUNNING` | Socket level: wrong token, app not running. |
 | `INTERNAL` | Unexpected; report it. |
@@ -140,15 +140,17 @@ Arguments: none.
 
 ### `app.list_tools`  (read-only)
 
-All tools with their JSON schema (array of descriptors).
+All tools with their JSON schema (array of descriptors). Pass `names` to get only those.
 
-Arguments: none.
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `names` | array of string |  | Tool names; default all tools. |
 
 **Result:** A JSON array of `{name, description, inputSchema, readOnly}` (not wrapped in an object).
 
 **Undo:** No undo (read-only).
 
-**Errors:** `INVALID_ARGUMENT`, `NOT_FOUND` (unknown ids).
+**Errors:** `UNKNOWN_TOOL` when `names` holds an unknown tool (`details.tools` lists them), `INVALID_ARGUMENT`.
 
 ### `app.subscribe_changes`  (read-only)
 
@@ -167,20 +169,51 @@ Long poll for document changes. Pass the `latestSeq` of the previous answer as a
 
 ### `app.batch`  (mutating)
 
-Runs several mutating tools atomically: one undo step, one revision. If any step fails nothing changes and the error names the step. Later steps may use ids that earlier steps created by passing `id` to the create tools. Not allowed as steps: app.batch, history.*, project.save, camera.set_state, read tools.
+Runs several mutating tools atomically: one undo step, one revision. If any step fails nothing changes and the error names the step. Later steps may use ids that earlier steps created by passing `id` to the create tools. Not allowed as steps: app.batch, history.*, project.save, camera.set_state, read tools. With `check` the answer also lists which clearance or collision findings the steps add and resolve (also with dryRun).
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
 | `steps` | array of object | yes | Steps in order. |
+| `check` | array of `clearances` \| `collisions` |  | Compare these checks before and after the steps. |
 
 Plus the common arguments `dryRun`, `expectedRevision`, `expectedObjectRevisions` (see above).
 
-**Result:** Mutating response plus `steps: [{index, tool, result}]` (the per-step results, e.g. created ids).
+**Result:** Mutating response plus `steps: [{index, tool, result}]` (the per-step results, e.g. created ids). With `check`, also `check.<name>: {newCount, newFindings, resolvedCount, resolved}`: `clearances` entries look like the findings of `report.clearances` (default rules: walkway 600 mm, door approach 900 mm, door swing on), `collisions` entries like the items of `scene.check_collisions` plus `levelId`. All levels are checked. A finding is identified by its level, kind, objects and `overlaps`: one that only changes its distance or depth is neither new nor resolved, a gap that turns into an overlap is one resolved and one new finding. Moving a piece from the approach strip on one side of a door to the one on the other is not listed. Each list holds at most 200 entries; the counts are complete.
 
 **Undo:** All steps together form ONE undo step ("Agent: batch (N steps)").
 
 **Errors:** The failing step keeps its own code (`INVALID_ARGUMENT`, `NOT_FOUND`, `CONFLICT`, ...) and `details` has `step` (0-based) and `tool`; the message starts "Step N (tool) failed" and ends "Nothing was changed.". Steps may not be `app.batch`, `history.*`, `project.save`, `camera.set_state` or read tools.
 
+
+### `app.check_update`  (read-only)
+
+Asks GitHub now whether a newer version of Roomsmith exists. Returns the versions, the changelog, the release page, whether this copy can install it, and why the last install failed. Changes nothing.
+
+Arguments: none.
+
+**Result:** `{appVersion, latestVersion, updateAvailable, changelog, releasePage, canInstall, blockedReason|null, state, lastError|null}`. `changelog` is the release notes (Markdown). `state` is `idle`, `checking`, `waiting` or `asking` (the update question) or `downloading`. `blockedReason` says why this copy cannot be replaced (build folder, disk image, no write access, no checkable download).
+
+**Undo:** No undo (read-only).
+
+**Errors:** `UNSUPPORTED` (development or test copy), `INTERNAL` (GitHub could not be reached). Not part of `app.batch`.
+
+### `app.install_update`  (action)
+
+Downloads, checks and installs the newer version, then quits and reopens Roomsmith, like **Install and Relaunch** in the app. Call it only when the user asked for or agreed to it, and show them the changelog first. All open projects must be saved.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `version` | string | yes | Version to install: `latestVersion` of `app.check_update`. |
+
+**Result:** `{started: true, version, changelog, note}`. The download runs after the answer. Calls then fail with `NOT_RUNNING` for some seconds; verify `appVersion` with `app.get_capabilities`. If it did not change, `app.check_update` reports the reason in `lastError`.
+
+**Undo:** No undo.
+
+**Errors:** `WRITE_LOCKED`; `INVALID_ARGUMENT` when `version` is not the newer version of the last check; `UNSUPPORTED` when this copy cannot be replaced (the message has the reason and the release page); `BUSY` while a dialog is open in the app or the updater is busy (`waiting`: the question opens once the open dialog is closed; `asking`: the question is on the user's screen, ask them to answer it there); `CONFLICT` while any open project has unsaved changes (`details.projects`). Not part of `app.batch`.
+
+#### `updateAvailable` in results
+
+Once a check has found a newer version that the user did not skip, `app.get_capabilities`, `app.get_active_project` and `project.get_summary` carry `updateAvailable: {version, hint}`. Any other successful object result (not one with an image) carries it once per client, version and app run. The key is absent otherwise.
 
 ## Project (`project.*`)
 
@@ -308,7 +341,7 @@ Lists objects (paginated): rows with id, kind, name, rev, levelId and short geom
 | `cursor` | string |  | `nextCursor` of the previous page. |
 | `roomId` | uuid |  | Only furniture and groups whose position lies inside this room. (lowercase UUID) |
 
-**Result:** `{items:[row], total, nextCursor?, revision}`; row = `{id, kind, name, rev, levelId, ...short geometry}`. Furniture rows also carry `locked`, `visible` and `allowsOverlap`.
+**Result:** `{items:[row], total, nextCursor?, revision}`; row = `{id, kind, name, rev, levelId, ...short geometry}`. Furniture rows also carry `locked`, `visible`, `allowsOverlap` and `allowsDoorOverlap`.
 
 **Undo:** No undo (read-only).
 
@@ -748,7 +781,7 @@ Adds a door, window or open passage to a wall. `offsetMm` is the distance of the
 | `heightMm` | integer |  | Height. |
 | `offsetMm` | integer |  | Centre position along the wall from its start. |
 | `sillMm` | integer |  | Height of the lower edge above the floor. |
-| `style` | `smooth` \| `panel2` \| `panel4` \| `glass` \| `sliding` \| `tiltTurn1` \| `tiltTurn2` \| `fixed` \| `balconyDoor` \| `balconyDoor2` |  | Look. Doors: `smooth`, `panel2`, `panel4`, `glass`, `sliding`; windows: `tiltTurn1`, `tiltTurn2`, `fixed`, `balconyDoor`, `balconyDoor2` (two-sash balcony door). Must suit the type (default: `smooth` door, `fixed` window). Sliding doors stay closed in walk mode. Tilt-and-turn windows and balcony doors open and tilt in the 3D view (`walk.toggle_door`) unless the opening is too small (inner width under about 200 mm or inner height under about 300 mm per sash); a two-sash style that is too narrow for two sashes gets one. A window that can open gets a `lever` handle when it is added or its style is changed without a `handle` argument; an explicit `none` stays. |
+| `style` | `smooth` \| `panel2` \| `panel4` \| `glass` \| `sliding` \| `tiltTurn1` \| `tiltTurn2` \| `fixed` \| `balconyDoor` \| `balconyDoor2` |  | Look. Doors: `smooth`, `panel2`, `panel4`, `glass`, `sliding`; windows: `tiltTurn1`, `tiltTurn2`, `fixed`, `balconyDoor`, `balconyDoor2` (two-sash balcony door). Must suit the type (default: `smooth` door, `fixed` window). A sliding door slides one panel aside in walk mode. Tilt-and-turn windows and balcony doors open and tilt in the 3D view (`walk.toggle_door`) unless the opening is too small (inner width under about 200 mm or inner height under about 300 mm per sash); a two-sash style that is too narrow for two sashes gets one. A window that can open gets a `lever` handle when it is added or its style is changed without a `handle` argument; an explicit `none` stays. |
 | `handle` | `lever` \| `knob` \| `bar` \| `none` |  | Handle on doors and openable windows (default `none`; a window that can open gets `lever` when the style is set and no handle is given). |
 | `frameWidthMm` | integer |  | Frame width 20...150 mm (default 50). |
 | `mullionCols` | integer |  | Vertical glazing bars 0...6 (glass door, windows, sliding door). |
@@ -780,7 +813,7 @@ Changes an opening: type, size, position, swing, frame material, look details (s
 | `type` | `door` \| `window` \| `opening` |  | Kind. |
 | `id` | uuid | yes | Opening id. (lowercase UUID) |
 | `flipped` | boolean |  | Mirror along the wall. |
-| `style` | `smooth` \| `panel2` \| `panel4` \| `glass` \| `sliding` \| `tiltTurn1` \| `tiltTurn2` \| `fixed` \| `balconyDoor` \| `balconyDoor2` |  | Look. Doors: `smooth`, `panel2`, `panel4`, `glass`, `sliding`; windows: `tiltTurn1`, `tiltTurn2`, `fixed`, `balconyDoor`, `balconyDoor2` (two-sash balcony door). Must suit the type (default: `smooth` door, `fixed` window). Sliding doors stay closed in walk mode. Tilt-and-turn windows and balcony doors open and tilt in the 3D view (`walk.toggle_door`) unless the opening is too small (inner width under about 200 mm or inner height under about 300 mm per sash); a two-sash style that is too narrow for two sashes gets one. A window that can open gets a `lever` handle when it is added or its style is changed without a `handle` argument; an explicit `none` stays. |
+| `style` | `smooth` \| `panel2` \| `panel4` \| `glass` \| `sliding` \| `tiltTurn1` \| `tiltTurn2` \| `fixed` \| `balconyDoor` \| `balconyDoor2` |  | Look. Doors: `smooth`, `panel2`, `panel4`, `glass`, `sliding`; windows: `tiltTurn1`, `tiltTurn2`, `fixed`, `balconyDoor`, `balconyDoor2` (two-sash balcony door). Must suit the type (default: `smooth` door, `fixed` window). A sliding door slides one panel aside in walk mode. Tilt-and-turn windows and balcony doors open and tilt in the 3D view (`walk.toggle_door`) unless the opening is too small (inner width under about 200 mm or inner height under about 300 mm per sash); a two-sash style that is too narrow for two sashes gets one. A window that can open gets a `lever` handle when it is added or its style is changed without a `handle` argument; an explicit `none` stays. |
 | `handle` | `lever` \| `knob` \| `bar` \| `none` |  | Handle on doors and openable windows (default `none`; a window that can open gets `lever` when the style is set and no handle is given). |
 | `frameWidthMm` | integer |  | Frame width 20...150 mm (default 50). |
 | `mullionCols` | integer |  | Vertical glazing bars 0...6 (glass door, windows, sliding door). |
@@ -1140,7 +1173,7 @@ Lists furniture designs of the project (paginated), including those inserted fro
 
 ### `furniture.create_instance`  (mutating)
 
-Places a furniture design on a level. `position` is the footprint centre; z is the height of the underside above the floor. `allowsOverlap` exempts the piece from collision warnings (it also never blocks while dragging).
+Places a furniture design on a level. `position` is the footprint centre; z is the height of the underside above the floor. `allowsOverlap` exempts the piece from collision warnings (it also never blocks while dragging); `allowsDoorOverlap` only forgives room door swings and moving parts (open doors, drawers, a folded-out bed).
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
@@ -1153,6 +1186,7 @@ Places a furniture design on a level. `position` is the footprint centre; z is t
 | `name` | string |  | Instance name (default: design name). |
 | `options` | object |  | Option picks {"<group name or id>": "<choice name or id>" or null}. |
 | `allowsOverlap` | boolean |  | true: the piece may overlap furniture, walls and openings without a collision warning (default false). Flat floor pieces (z <= 0, height <= 150 mm) never collide anyway. |
+| `allowsDoorOverlap` | boolean |  | true: room doors may swing over the piece, and in a pair with other furniture both pieces count in their closed state (open doors, drawers or a folded-out bed are ignored); closed bodies, walls and door passages are still checked (default false). |
 
 Plus the common arguments `dryRun`, `expectedRevision`, `expectedObjectRevisions` (see above).
 
@@ -1177,6 +1211,7 @@ Changes one placed piece: name, exact position, rotation, custom size (null = de
 | `options` | object |  | {"<group name or id>": "<choice name or id>" or null for the default}. Applied before `materials`. |
 | `visible` | boolean |  | Visibility. |
 | `allowsOverlap` | boolean |  | true: the piece may overlap furniture, walls and openings without a collision warning; false restores the warnings. |
+| `allowsDoorOverlap` | boolean |  | true: room doors may swing over the piece, and in a pair with other furniture both pieces count in their closed state (open doors, drawers or a folded-out bed are ignored); closed bodies, walls and door passages are still checked; false restores the warnings. |
 
 Plus the common arguments `dryRun`, `expectedRevision`, `expectedObjectRevisions` (see above).
 
@@ -2120,7 +2155,7 @@ Partial update of the walk settings, validated as a whole before anything change
 
 ### `walk.toggle_door`  (action)
 
-Opens or closes a door, window or balcony door in the 3D view (animated; the project is untouched). `mode` `turn` (default) swings the door leaf or window sash open to the swing side, `tilt` (windows and balcony doors that can open) tips the sash in at the top by about 10 degrees. A two-sash window turns both sashes; tilting moves only the sash with the handle. Asking for the other mode while one is open closes it first and then opens the other; asking for the same mode again toggles it shut. Doors and turned balcony doors can be walked through when the sill is at most 100 mm; windows and tilted sashes stay solid; closed ones block. Needs write access and the live 3D view. Fixed windows, plain openings and windows too small to open are refused.
+Opens or closes a door, window or balcony door in the 3D view (animated; the project is untouched). `mode` `turn` (default) swings the door leaf or window sash open to the swing side (a sliding door moves one panel in front of the other and frees half its width), `tilt` (windows and balcony doors that can open) tips the sash in at the top by about 10 degrees. A two-sash window turns both sashes; tilting moves only the sash with the handle. Asking for the other mode while one is open closes it first and then opens the other; asking for the same mode again toggles it shut. Doors and turned balcony doors can be walked through when the sill is at most 100 mm; windows and tilted sashes stay solid; closed ones block. Needs write access and the live 3D view. Fixed windows, plain openings and windows too small to open are refused.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
@@ -2139,7 +2174,7 @@ Measures from the walker's point of view, in mm.
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
 | `kind` | `eye_above_surface` \| `window_sill` \| `door_clear` \| `gap` | yes | What to measure. |
-| `ids` | array of uuid | yes | `eye_above_surface`: one furniture piece (eye height minus its top, e.g. a worktop). `window_sill`: one window (parapet height). `door_clear`: one door or opening (clear width and height inside the frame). `gap`: two furniture pieces (shortest distance between the two footprints). |
+| `ids` | array of uuid | yes | `eye_above_surface`: one furniture piece (eye height minus its top, e.g. a worktop). `window_sill`: one window (parapet height). `door_clear`: one door or opening (clear width and height inside the frame; for a sliding door the free part when it is open). `gap`: two furniture pieces (shortest distance between the two footprints). |
 
 **Result:** `{kind, valueMm, detail}`; `door_clear` adds `clearWidthMm` and `clearHeightMm`. `eye_above_surface` uses the eye height of the current walk settings (the default when there is no window).
 
@@ -2324,7 +2359,7 @@ wall count, total length and one-face area; openings by kind and size.
 ### `report.clearances`  (read-only)
 
 Clearance check: furniture closer than the walkway width to other furniture or to walls, furniture in the approach strip in front
-of a door, and furniture inside a door's swing (quarter circle). Distances in mm. Fix findings with `scene.move_objects`.
+of a door, and furniture inside a door's swing (quarter circle; a sliding door has none). Distances in mm. Fix findings with `scene.move_objects`.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|

@@ -53,9 +53,11 @@ struct PresenterPanel: View {
             VStack(alignment: .leading, spacing: 6) {
                 if engine.isWindowOpen {
                     Button("Close presenter window") { engine.closePresenterWindow() }
+                        .help("Stop showing the live view on the extra display")
                 } else {
                     Button(liveTitle) { engine.openLiveWindow() }
                         .disabled(engine.externalDisplayName == nil)
+                        .help(engine.externalDisplayName == nil ? "Connect an extra display first" : "Open a live window on the extra display")
                 }
                 if engine.externalDisplayName == nil {
                     Text("No extra display yet: on the Mac open Control Center > Screen Mirroring > your Apple TV > Use as Separate Display. The live window then opens by itself. Arrange the TV display at a corner so the pointer stays away.")
@@ -72,20 +74,25 @@ struct PresenterPanel: View {
                 ForEach(PresenterLayout.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+            .help("What the video shows: plan, 3D view or both")
 
             Picker("Resolution", selection: $engine.resolution) {
                 ForEach(PresenterResolution.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .disabled(engine.isPresenting)
+            .help(engine.isPresenting ? "Stop presenting to change the resolution" : "Picture size of the video stream")
 
             Toggle("Show pointer", isOn: Binding(get: { engine.pointer.isEnabled }, set: { engine.pointer.isEnabled = $0 }))
+                .help("Draw your plan pointer into the presented picture")
 
             HStack {
                 if engine.isPresenting {
                     Button("Stop") { engine.stop() }
+                        .help("End the AirPlay video")
                 } else {
                     Button("Start") { engine.start() }
                         .keyboardShortcut(.defaultAction)
+                        .help("Start the video preview, then pick an Apple TV")
                 }
                 AirPlayRoutePicker(player: engine.player)
                     .frame(width: 28, height: 28)

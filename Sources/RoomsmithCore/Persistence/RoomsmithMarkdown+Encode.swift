@@ -93,12 +93,16 @@ public enum RoomsmithMarkdown {
         w.out += "## Definitions\n\n"
         for d in p.definitions { w.definition(d) }
 
+        // The column `allowsDoorOverlap` exists only when a piece uses it.
+        let doorColumn = p.instances.contains(where: \.allowsDoorOverlap)
         w.section("Instances", ["id", "definition", "level", "name", "position", "rotation", "size", "materialOverrides",
-                                "state", "group", "product", "visible", "locked", "lightOn", "allowsOverlap", "options", "rev"])
+                                "state", "group", "product", "visible", "locked", "lightOn", "allowsOverlap"]
+                  + (doorColumn ? ["allowsDoorOverlap"] : []) + ["options", "rev"])
         for i in p.instances {
             w.row([MD.f(i.id), MD.f(i.definitionId), MD.f(i.levelId), MD.esc(i.name), MD.f(i.position), MD.f(i.rotationDeg),
                    MD.f(i.size), MD.matMap(i.materialOverrides), MD.f(i.stateId), MD.f(i.groupId), MD.f(i.productId),
-                   MD.f(i.visible), MD.f(i.locked), MD.f(i.lightOn), MD.f(i.allowsOverlap), MD.matMap(i.optionSelection), "\(i.rev)"])
+                   MD.f(i.visible), MD.f(i.locked), MD.f(i.lightOn), MD.f(i.allowsOverlap)]
+                  + (doorColumn ? [MD.f(i.allowsDoorOverlap)] : []) + [MD.matMap(i.optionSelection), "\(i.rev)"])
         }
         w.blank()
 

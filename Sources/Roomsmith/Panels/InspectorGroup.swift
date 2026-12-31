@@ -22,7 +22,7 @@ struct InspectorGroupView: View {
                         LabeledContent("Y") { LengthField(title: "Origin y", value: g.origin.y, unit: u) { v in moveOrigin(g, dx: 0, dy: v - g.origin.y, dz: 0) } }
                         LabeledContent("Z") { LengthField(title: "Origin z", value: g.origin.z, unit: u) { v in moveOrigin(g, dx: 0, dy: 0, dz: v - g.origin.z) } }
                         LabeledContent("Rotation") {
-                            AngleField(title: "Group rotation", value: g.rotationDeg) { v in
+                            AngleField(title: "Group rotation", value: g.rotationDeg, tip: "Turn the whole group around its origin, in degrees") { v in
                                 let delta = v - g.rotationDeg
                                 return model.perform("Rotate Group") { try $0.rotateObjects([id], by: delta, pivot: g.origin.xy) }
                             }
@@ -30,6 +30,7 @@ struct InspectorGroupView: View {
                     }
                     .disabled(locked)
                     Toggle("Locked", isOn: Binding(get: { g.locked }, set: { v in model.perform(v ? "Lock" : "Unlock") { try $0.setLocked([id], v) } }))
+                        .help(g.locked ? "Group locked: cannot be moved or edited. Switch off to unlock (⌘L)" : "Lock the group against moving and editing (⌘L)")
                 }
                 Section("Members (\(g.memberIds.count))") {
                     ForEach(g.memberIds, id: \.self) { mid in
@@ -38,6 +39,7 @@ struct InspectorGroupView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                            .help("Select only this member")
                     }
                 }
                 Section("Configurations") {
@@ -53,6 +55,7 @@ struct InspectorGroupView: View {
                             }
                             .controlSize(.small)
                             .disabled(locked || c.id == g.activeConfigurationId)
+                            .help(locked ? "Unlock the group to change configurations" : c.id == g.activeConfigurationId ? "This layout is already active" : "Move the members into this saved layout")
                             Menu {
                                 Button("Overwrite with Current Layout") {
                                     model.perform("Overwrite Configuration") { try $0.saveConfiguration(groupId: id, name: c.name) }
@@ -72,12 +75,14 @@ struct InspectorGroupView: View {
                     }
                     HStack {
                         TextField("New configuration name", text: $newConfigName)
+                            .help("Name for the layout the members have now")
                         Button("Save Current") {
                             let n = newConfigName.trimmingCharacters(in: .whitespaces)
                             if model.perform("Save Configuration", { try $0.saveConfiguration(groupId: id, name: n) }) { newConfigName = "" }
                         }
                         .controlSize(.small)
                         .disabled(locked || newConfigName.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .help(locked ? "Unlock the group to save a configuration" : "Save the current layout under this name; type a name first")
                     }
                 }
                 InspectorProductSection(objectId: id, productId: g.productId, productSheet: $productSheet)

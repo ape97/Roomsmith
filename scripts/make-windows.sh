@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Window pictures of the app (app-light, app-dark, library, workspace, settings-walk, photo-sheet)
+# Window pictures of the app (app-light, app-dark, first-person, library, workspace, settings-walk, photo-sheet)
 # inspector, agent panel and presenter come from ROOMSMITH_SNAPSHOT_PANE (offscreen panes); sheets and the glass look are approximated.
 # Usage: scripts/make-windows.sh <Roomsmith.app> <project.roomsmith> <second-project.roomsmith> <out-dir>
 # Every picture is one hidden test-mode launch (`open -g -j -n`, no window comes to the front) that writes its own windows
@@ -26,6 +26,7 @@ shoot() { # <name> <expected file suffix> <appearance> [VAR=value ...]
 
 shoot app-light -0.png light ROOMSMITH_HIDE=inspector
 shoot app-dark -0.png dark ROOMSMITH_HIDE=inspector
+shoot first-person -0.png light ROOMSMITH_SCENE_MODE=firstPerson ROOMSMITH_HIDE=inspector,sidebar,plan
 shoot library -0.png light ROOMSMITH_SIDEBAR_TAB=catalog "ROOMSMITH_LIBRARY_COLLAPSE=In this project,My furniture" ROOMSMITH_HIDE=inspector
 shoot workspace -0.png light "ROOMSMITH_OPEN_COMPARE=$SECOND" ROOMSMITH_HIDE=inspector
 shoot settings-walk -settings-walk.png light ROOMSMITH_SNAPSHOT_SETTINGS=walk

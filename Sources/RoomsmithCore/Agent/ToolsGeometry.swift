@@ -16,7 +16,7 @@ enum GeometryTools {
     }
 
     private static let detailProps: [String: JSONValue] = [
-        "style": S.str("Look. Doors: \(OpeningStyle.doorStyles.map(\.rawValue).joined(separator: ", ")); windows: \(OpeningStyle.windowStyles.map(\.rawValue).joined(separator: ", ")). Must suit the type (default: smooth door, fixed window). Sliding doors stay closed in walk mode.",
+        "style": S.str("Look. Doors: \(OpeningStyle.doorStyles.map(\.rawValue).joined(separator: ", ")); windows: \(OpeningStyle.windowStyles.map(\.rawValue).joined(separator: ", ")). Must suit the type (default: smooth door, fixed window). A sliding door slides one panel aside in walk mode.",
                        values: OpeningStyle.allCases.map(\.rawValue)),
         "handle": S.str("Handle on doors and openable windows (default none).", values: OpeningHandle.allCases.map(\.rawValue)),
         "frameWidthMm": S.int("Frame width 20...150 mm (default 50)."),

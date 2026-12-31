@@ -70,6 +70,7 @@ struct EditorSplit: View {
                 Color.clear
                     .frame(width: horizontal ? 9 : cross, height: horizontal ? cross : 9)
                     .contentShape(Rectangle())
+                    .help("Drag to resize plan and 3D, double-click for equal halves")
                     .pointerStyle(horizontal ? .columnResize : .rowResize)
                     .onTapGesture(count: 2) { setFraction(0.5) }
                     // Global space: the divider moves while dragging, a local translation would feed back.
@@ -160,6 +161,7 @@ struct ViewLayoutCommands: Commands {
     @AppStorage(ViewKey.showSidebar, store: AppDefaults.store) private var showSidebar = true
     @AppStorage(ViewKey.showInspector, store: AppDefaults.store) private var showInspector = true
     @AppStorage(ViewKey.showStatusBar, store: AppDefaults.store) private var showStatusBar = true
+    @AppStorage(ViewKey.keyHints, store: AppDefaults.store) private var showKeyHints = true
     @AppStorage(EditorLayoutKey.axis, store: AppDefaults.store) private var axisRaw = SplitAxis.sideBySide.rawValue
     @AppStorage(EditorLayoutKey.detached, store: AppDefaults.store) private var detached = false
     @Environment(\.openWindow) private var openWindow
@@ -175,6 +177,8 @@ struct ViewLayoutCommands: Commands {
                 .keyboardShortcut("i", modifiers: [.command, .option])
             Button(showStatusBar ? "Hide Status Bar" : "Show Status Bar") { showStatusBar.toggle() }
                 .keyboardShortcut("/", modifiers: .command)
+            Button(showKeyHints ? "Hide Key Hints" : "Show Key Hints") { showKeyHints.toggle() }
+                .keyboardShortcut("/", modifiers: [.command, .option])
             Divider()
             planToggle
             sceneToggle

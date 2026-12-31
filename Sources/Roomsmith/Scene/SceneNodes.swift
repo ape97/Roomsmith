@@ -35,14 +35,15 @@ final class FrameNode {
     /// Slot of each material of the mesh (0 frame, 1 glass) and the matching document materials.
     let used: [Int]
     let keys: [MatKey]
-    /// The swinging leaf of a door (own part, pivot at the hinge); nil for windows and plain openings.
+    /// The movable leaf of a door (own part, pivot at the hinge; the moving panel of a sliding door); nil for windows and plain openings.
     var leaf: DoorLeafNode?
     /// The sashes of a movable window (own parts, hinged in the frame); empty for doors, fixed and too small windows.
     var sashes: [SashNode] = []
     init(entity: ModelEntity, used: [Int], keys: [MatKey]) { self.entity = entity; self.used = used; self.keys = keys }
 }
 
-/// A door leaf: `pivot` sits at the hinge and turns about Z between the closed and the open yaw (degrees).
+/// A door leaf: `pivot` sits at the hinge and turns about Z between the closed and the open yaw (degrees), or moves by
+/// `slide` (mm) for a sliding door.
 @MainActor
 final class DoorLeafNode {
     let pivot: Entity
@@ -50,8 +51,11 @@ final class DoorLeafNode {
     let used: [Int]
     let closedYaw: Double
     let openYaw: Double
-    init(pivot: Entity, model: ModelEntity, used: [Int], closedYaw: Double, openYaw: Double) {
-        self.pivot = pivot; self.model = model; self.used = used; self.closedYaw = closedYaw; self.openYaw = openYaw
+    let hinge: SIMD3<Double>
+    let slide: SIMD3<Double>
+    init(pivot: Entity, model: ModelEntity, used: [Int], placement: Meshes.DoorLeafPlacement) {
+        self.pivot = pivot; self.model = model; self.used = used
+        closedYaw = placement.closedYawDeg; openYaw = placement.openYawDeg; hinge = placement.hinge; slide = placement.slide
     }
 }
 

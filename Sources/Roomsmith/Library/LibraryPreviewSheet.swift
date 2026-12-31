@@ -20,6 +20,7 @@ struct LibraryPreviewSheet: View {
                 Spacer()
                 if let id = entryId {
                     Button("Place on \(host.activeLevel?.name ?? "level")") { _ = host.dropLibrary(id, at: host.placementPoint()); dismiss() }
+                        .help("Add a copy to the open project and close the preview")
                 }
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }

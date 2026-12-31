@@ -51,7 +51,7 @@ extension SceneRenderer {
         guard !stopped else { return }
         let dt = min(max(rawDt, 0), 0.1)
 
-        if interactive { walk.tick(dt: dt); tickFlight(dt: dt); refreshMeasureOverlay() }
+        if interactive { walk.tick(dt: dt); tickFlight(dt: dt); refreshMeasureOverlay(); publishKeyHints() }
 
         if !animations.isEmpty {
             var finished: [UUID] = []
@@ -142,6 +142,7 @@ extension SceneRenderer {
     func modeDidChange(from old: CameraMode, to new: CameraMode) {
         guard interactive else { return }
         pressedKeys.removeAll()
+        doorKeyHeld = false
         // Space held as the temporary Hand tool must not carry over into first person, where Space walks through walls.
         if new == .firstPerson, spaceHeld { spaceHeld = false; handModeDidChange() }
         flight.stop()

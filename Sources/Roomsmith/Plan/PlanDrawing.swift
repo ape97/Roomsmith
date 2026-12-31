@@ -2,7 +2,7 @@ import AppKit
 import simd
 import RoomsmithCore
 
-// Static drawing of the plan: paper, grid, rooms, walls, openings, furniture, groups, dimensions, HUD.
+// Static drawing of the plan: paper, grid, rooms, walls, openings, furniture, groups, dimensions, scale bar.
 
 enum PlanColors {
     static let paper = NSColor(name: nil) { a in
@@ -29,7 +29,8 @@ extension PlanNSView {
         drawPlanContent(ctx, sc)
         drawOverlay(ctx, sc)
         drawDropPreview(ctx)
-        drawHUD(ctx)
+        drawScaleBarAndNorthArrow(ctx)
+        scheduleKeyHints()
     }
 
     /// The document content of the plan (paper, backgrounds, grid, items) in the current `vp`, without the
@@ -262,6 +263,9 @@ extension PlanNSView {
             ctx.move(to: vp.screen(o.a0 + off)); ctx.addLine(to: vp.screen(o.a1 + off))
             ctx.move(to: vp.screen(o.a0 - off)); ctx.addLine(to: vp.screen(o.a1 - off))
             ctx.strokePath()
+        case .door where o.opening.slides:
+            ctx.setLineWidth(1.5)
+            for l in Meshes.slidingPlanLines(o.opening, a0: o.a0, a1: o.a1, thickness: o.thickness) { line(ctx, l.0, l.1) }
         case .door:
             let flipped = o.opening.flipped
             let hinge = flipped ? o.a1 : o.a0
@@ -428,11 +432,6 @@ extension PlanNSView {
 
     // MARK: HUD
 
-    func drawHUD(_ ctx: CGContext) {
-        drawScaleBarAndNorthArrow(ctx)
-        drawToolHint()
-    }
-
     func drawScaleBarAndNorthArrow(_ ctx: CGContext) {
         // Scale bar (bottom left)
         let length = PlanGrid.scaleBarLength(scale: vp.scale)
@@ -459,43 +458,5 @@ extension PlanNSView {
         ctx.closePath(); ctx.fillPath()
         attributed("N", size: 10, weight: .bold, color: PlanColors.ink.withAlphaComponent(0.7))
             .draw(in: NSRect(x: c.x - 10, y: c.y + 15, width: 20, height: 13))
-    }
-
-    func drawToolHint() {
-        // Tool hint (top left)
-        if let text = hintText() {
-            let s = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 11),
-                                                                  .foregroundColor: NSColor.secondaryLabelColor])
-            let sz = s.size()
-            let r = NSRect(x: 12, y: 10, width: min(sz.width + 16, bounds.width - 90), height: 22)
-            PlanColors.paper.withAlphaComponent(0.85).setFill()
-            NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
-            s.draw(in: NSRect(x: r.minX + 8, y: r.minY + 4, width: r.width - 12, height: 15))
-        }
-    }
-
-    func hintText() -> String? {
-        if fineMoveActive { return "Fine move: slow, no snapping" }
-        if spaceDown { return "Drag to pan" }
-        if let hint { return hint }
-        switch model.tool {
-        case .select: return nil
-        case .hand: return "Drag to pan · scroll or pinch to zoom · V for Select"
-        case .wall:
-            if !wallInput.isEmpty { return "Length: \(wallInput)  (\(project.settings.displayUnit.bareNumberHint) · Enter to apply, Backspace to edit)" }
-            return wallPoints.isEmpty ? "Click to start a wall" : "Click for the next corner · type a length (\(project.settings.displayUnit.rawValue)) + Enter · double-click or Enter to finish · Esc cancels"
-        case .room:
-            return roomPoints.isEmpty ? "Click the corners of the room, or double-click inside walls to detect it"
-                : "Click the first corner or press Enter to close · Backspace removes a corner"
-        case .door, .window, .opening:
-            return "Hover a wall and click to place · F or Shift flips the hinge"
-        case .dimension:
-            return dimA == nil ? "Click the first point" : dimB == nil ? "Click the second point" : "Move to set the offset, click to place"
-        case .measure:
-            return measureA == nil || measureB != nil ? "Click the first point to measure" : "Click the second point"
-        case .calibrate:
-            if calibrationTarget() == nil { return "Select a background image of this level first" }
-            return calA == nil || calB != nil ? "Click the first reference point on the image" : "Click the second reference point"
-        }
     }
 }

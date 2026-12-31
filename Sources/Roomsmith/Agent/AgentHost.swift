@@ -173,6 +173,7 @@ extension AppModel: AgentAppContext {
     public var libraryRoot: URL { LibraryModel.shared.store.root }
     public var libraryBridge: AgentLibraryBridge? { LibraryThumbnailBridge.shared }
     public var photoProvider: (any FurnitureFromPhotoProvider)? { VisionFurnitureProvider() }
+    public var updateBridge: AgentUpdateBridge? { SelfUpdate.isDisabled ? nil : SelfUpdate.shared }
 
     // The tools check unsaved changes and paths first (see ProjectTools); these never show a dialog.
 

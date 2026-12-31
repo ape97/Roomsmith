@@ -31,6 +31,7 @@ How to read it
 | F11 | Atomic multi-step edit, dry run, optimistic locking, change feed | n/a | `app.batch`, `dryRun`, `expectedRevision`, `app.subscribe_changes`, `app.list_tools`, `app.get_capabilities` | - | Agent-only by nature |
 | F12 | Several projects as tabs: new, open, switch, close | yes `App/WorkspaceViews.swift:19-22` (new tab), `:47,62` (close), `App/RoomsmithApp.swift:70-72`, `App/WorkspaceViews.swift:223-224` (next / previous) | `workspace.list`, `workspace.activate`, `workspace.open`, `workspace.close` | - | `workspace.close` without `discard` answers `CONFLICT` while the tab has unsaved changes |
 | F13 | Compare two projects: split side by side or stacked, figures table | yes `App/WorkspaceViews.swift:226-237` (Projects menu), `:56-60` (tab context menu), `:141-181` (figures sheet) | `workspace.compare {projectA?, projectB?, show?, arrangement?}` | - | Without `show` it only returns the figures |
+| F14 | Update the app: check, read the changelog, install | yes `App/SelfUpdate.swift` (Check for Updates…, update question), `App/ContentView.swift` (status bar button), `Panels/SettingsView.swift` (Check Now) | `app.check_update`, `app.install_update` | - | done: install refused while a project is unsaved or the updater is busy |
 
 ## 2. Selection and generic object edits
 
@@ -98,7 +99,7 @@ How to read it
 | C2 | Add built-in entry | yes `Panels/SidebarCatalog.swift:99`, `Panels/ObjectActions.swift:150` | `catalog.insert_builtin` | - | - |
 | C3 | Modular sofa set | yes: context menu of the sofa tile in Examples (`Library/LibrarySectionsView.swift`, `ExamplesSection`) -> `Panels/ObjectActions.swift:162` | `catalog.insert_builtin` key `sofa.modular` | - | - |
 | C4 | Add own design (My furniture) | yes `Panels/ObjectActions.swift:176` | `furniture.create_instance`, `furniture.list_definitions` | - | - |
-| C5 | Furniture inspector: position, rotation, size, reset size, visible, lock, allow overlap, name | yes `Panels/InspectorFurniture.swift:25-48` ("Allow overlap", `inspector.allowsOverlap`) | `furniture.update_instance` (`allowsOverlap`), `furniture.create_instance` (`allowsOverlap`), `scene.set_locked` | - | `allowsOverlap` also shows in the `scene.list_objects` furniture rows |
+| C5 | Furniture inspector: position, rotation, size, reset size, visible, lock, allow overlap, name | yes `Panels/InspectorFurniture.swift:25-48` ("Allow overlap", `inspector.allowsOverlap`; "Allow overlap with doors", `inspector.allowsDoorOverlap`) | `furniture.update_instance` (`allowsOverlap`, `allowsDoorOverlap`), `furniture.create_instance` (`allowsOverlap`), `scene.set_locked` | - | `allowsOverlap` also shows in the `scene.list_objects` furniture rows |
 | C6 | Switch state (animated in 3D) | yes `Panels/InspectorFurniture.swift:50` | `furniture.activate_state` | - | - |
 | C7 | Per-component material / apply to all / reset | yes `Panels/InspectorFurniture.swift:61-72` | `furniture.update_instance.materials`, `scene.set_material` | - | - |
 | C8 | Product: add / edit / link / unlink / search | yes `Panels/InspectorFurniture.swift:126-133,289` | `catalog.create_product`, `catalog.update_product`, `catalog.link_product` (null unlinks), `catalog.search_products` | - | - |
@@ -170,7 +171,7 @@ The 3D view (`Scene/SceneView.swift`, RealityKit) is wired to the camera control
 | V21 | Lamps in a furniture design: add, change (point or spot, brightness, warmth or colour, range, cone, aim), remove | yes `Panels/InspectorLight.swift:26,58-110` (furniture inspector, section "Light") | `light.set_emitter`, `light.remove_emitter` | - | At most 8 lamps per design are lit at once |
 | V22 | Switch the lamps of a placed piece on or off | yes `Panels/InspectorLight.swift:17` | `light.toggle` | - | Undoable like any edit |
 | V23 | Walk mode settings: body and eye height, speeds, field of view (standard or calibrated to the screen), collision, head bob, scale bar, mouse and controller | yes `Scene/SceneView.swift:126,166-175` (shown in first person), `Scene/WalkSettingsPopover.swift:56-116` | `walk.get`, `walk.set` | - | View state of the user, not in the project file; no undo step |
-| V24 | Open, close or tilt a door, window or balcony door while walking | yes: key E or double click turns, Shift+E or Option+double click tilts (`Scene/SceneRenderer+Interaction.swift`, `Scene/WalkController.swift`, help in `Scene/WalkSettingsPopover.swift`) | `walk.toggle_door {mode}` | - | Sliding doors stay closed; fixed and too small windows stay closed; open state is view state |
+| V24 | Open, close or tilt a door, window or balcony door while walking | yes: key E or double click turns the one under the crosshair, Shift+E or Option+double click tilts (`Scene/SceneRenderer+Interaction.swift`, `Scene/WalkController.swift`, help in `Scene/WalkSettingsPopover.swift`) | `walk.toggle_door {mode}` | - | A sliding door slides one panel aside; fixed and too small windows stay closed; open state is view state |
 | V25 | Free camera (fly with W A S D / Q E, mouse look, editing stays possible) | yes `Scene/SceneView.swift:7-30` (3D overlay mode "Free"), `Scene/SceneRenderer+Frame.swift` (`tickFlight`), `Scene/SceneRenderer+Interaction.swift` (`keyDown`) | `camera.set_state {mode: free}`, `camera.save`, `camera.apply`, `render.scene_image {camera: {mode: free}}` | - | Stored in the project camera (schema 4); the agent sets the eye in `target`. Gizmo and selection tint are off in First person (UI only; `render.scene_image` also shows no tint there) |
 
 ## 8. Settings
@@ -199,7 +200,7 @@ Export UI is being rebuilt (`Import/ExportActions.swift` is modified); core writ
 
 ## Totals
 
-Counted from the tables (rows, not tools). Agent tools: 122 in 18 families (`app` 5, `project` 7, `scene` 17, `geometry` 16, `catalog` 7, `furniture` 21, `background` 3, `material` 4, `camera` 5, `view` 2, `render` 2, `history` 2, `export` 2, `report` 3, `walk` 4, `light` 5, `workspace` 5, `library` 12; `scene.check_collisions` and `scene.transfer_objects` counted in `scene`). Without a row of its own: `walk.measure` (a read for agents: eye height above a worktop, window sill, clear door size, gap between two pieces; the app has no counterpart) and the reads that show the same data as the UI.
+Counted from the tables (rows, not tools). Agent tools: 124 in 18 families (`app` 7, `project` 7, `scene` 17, `geometry` 16, `catalog` 7, `furniture` 21, `background` 3, `material` 4, `camera` 5, `view` 2, `render` 2, `history` 2, `export` 2, `report` 3, `walk` 4, `light` 5, `workspace` 5, `library` 12; `scene.check_collisions` and `scene.transfer_objects` counted in `scene`). Without a row of its own: `walk.measure` (a read for agents: eye height above a worktop, window sill, clear door size, gap between two pieces; the app has no counterpart) and the reads that show the same data as the UI.
 
 See the end of "Gaps to close" for the counts.
 
@@ -262,5 +263,5 @@ Priority 3: file level and imports
 
 ### Counts (this snapshot)
 
-122 capability rows. 119 are at parity; X7 is by design (covered by X5/X6), so it is not counted as a gap. Gap column: 0 agent-only gaps, 2 UI-only gaps (C18, P21), 0 on both sides. Open work items: U9 (UI for replacing a model), P21 (draw a single skirting board); A1-A22 and U1-U8 above are done.
+123 capability rows. 120 are at parity; X7 is by design (covered by X5/X6), so it is not counted as a gap. Gap column: 0 agent-only gaps, 2 UI-only gaps (C18, P21), 0 on both sides. Open work items: U9 (UI for replacing a model), P21 (draw a single skirting board); A1-A22 and U1-U8 above are done.
 Recount with `grep -E '^\| [FSPLCBVTX][0-9]+[a-z]? ' docs/PARITY.md` (row IDs may carry a letter suffix such as P6b) and the Gap column. Update this file with every tool or UI command added or removed, and keep `docs/MCP_API.md` in sync.

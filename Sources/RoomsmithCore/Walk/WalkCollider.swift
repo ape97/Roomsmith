@@ -8,6 +8,10 @@ public struct WalkCollider: Sendable {
     /// Furniture at or below this height is walked over (rugs, mats).
     public static let walkOverHeightMm = 150.0
     static let leafThicknessMm = 40.0
+    /// Depth of the two panels of a sliding door on their tracks.
+    static let slidingStackMm = 56.0
+    /// Free space beside the body in the gap of an open sliding door (default, not measured).
+    static let passageMarginMm = 60.0
     static let maxSubstepMm = 50.0
     /// A balcony door whose sill is at most this high is walked through when turned open (a threshold, default, not
     /// measured); a higher one stays a wall.
@@ -81,6 +85,10 @@ public struct WalkCollider: Sendable {
                         var filler: [Piece] = []
                         Self.add(quad(s0, s1), to: &filler)
                         if !filler.isEmpty { doorFillers[o.id] = filler.map { var p = $0; p.doorId = o.id; return p } }
+                        if o.slides {
+                            if let stack = Self.slidingStack(o, wall: w, axis: ax, s0: s0, s1: s1, radius: radius) { doorLeaves[o.id] = [stack] }
+                            break
+                        }
                         // Open leaf: a thin bar from the hinge, swung 90 degrees to the opening side.
                         let side = o.inward ? 1.0 : -1.0
                         let openDir = ax.normal * side
@@ -136,6 +144,22 @@ public struct WalkCollider: Sendable {
             }
         }
         return FurnitureTopView.convexHull(points)
+    }
+
+    /// The two panels of an open sliding door, one behind the other at the hinge side of the opening. A usual door leaves
+    /// less than the body is wide between them and the other jamb; the obstacle then ends early enough for the body to
+    /// pass (people go through such a door sideways). Only an opening narrower than the body and that margin stays impassable.
+    private static func slidingStack(_ o: Opening, wall w: Wall, axis ax: (dir: V2, normal: V2, length: Double), s0: Double, s1: Double,
+                                     radius: Double) -> Piece? {
+        let frame = Meshes.frameThickness(for: o), inner = s1 - s0 - 2 * frame
+        let passage = 2 * radius + passageMarginMm
+        var width = frame + OpeningDetail.slidingPanelWidth(inner)
+        if s1 - s0 > passage { width = min(width, s1 - s0 - passage) }
+        let from = w.start.v + ax.dir * (o.flipped ? s1 : s0), to = from + ax.dir * (o.flipped ? -width : width)
+        let half = ax.normal * (slidingStackMm / 2)
+        var out: [Piece] = []
+        add([from - half, to - half, to + half, from + half], to: &out)
+        return out.first.map { var p = $0; p.doorId = o.id; return p }
     }
 
     /// Balcony doors that can be turned open and have a low enough sill to walk through.

@@ -2,7 +2,7 @@ import Foundation
 
 /// Text-level migrations of `project.md`, applied before decoding.
 ///
-/// The migration is a chain of single steps (1 → 2 → 3 → 4 → 5), each stamping only its own target schema.
+/// The migration is a chain of single steps (1 → 2 → 3 → 4 → 5 → 6), each stamping only its own target schema.
 ///
 /// Schema 1 → 2: the Openings column `elevation` was renamed `sill`, and the `## Settings` section was added
 /// (appended with defaults at the end, so line numbers of existing content stay stable).
@@ -13,6 +13,8 @@ import Foundation
 ///
 /// Schema 4 → 5: additive only (furniture options: `#### Options` table per definition, Instances column `options`);
 /// only the stamp changes.
+///
+/// Schema 5 → 6: additive only (`## Skirtings`, `buildingLocked`, Instances column `allowsDoorOverlap`); only the stamp changes.
 public enum ProjectMigration {
     public static func migrate(_ text: String) throws -> (text: String, notes: [String]) {
         var lines = MDParser.lines(of: text)
@@ -38,7 +40,7 @@ public enum ProjectMigration {
 
         var notes: [String] = []
         if schema == 1 { migrateV1ToV2(&lines, schemaLine: sl, notes: &notes) }
-        // Schema 2 → 3, 3 → 4 and 4 → 5: additive only, each stamps its target schema. A future bump adds its own step after these.
+        // Schema 2 → 3 up to 5 → 6: additive only, each stamps its target schema. A future bump adds its own step after these.
         if schema < 3 {
             notes.append("schema 2 → 3")
             lines[sl] = "schema: 3"
@@ -50,6 +52,10 @@ public enum ProjectMigration {
         if schema < 5 {
             notes.append("schema 4 → 5")
             lines[sl] = "schema: 5"
+        }
+        if schema < 6 {
+            notes.append("schema 5 → 6")
+            lines[sl] = "schema: 6"
         }
         return (lines.joined(separator: "\n"), notes)
     }

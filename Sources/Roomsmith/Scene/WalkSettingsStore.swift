@@ -49,4 +49,6 @@ struct WalkHUDInfo: Equatable {
     /// Length of the 1 m reference bar in view points and the distance it is drawn for (dm); nil when off.
     var scalePoints: Int?
     var scaleDepthDm: Int
+    /// Something E can work is under the crosshair.
+    var aiming: Bool
 }

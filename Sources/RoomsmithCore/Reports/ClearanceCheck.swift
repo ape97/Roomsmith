@@ -211,7 +211,7 @@ public enum ClearanceCheck {
                 let n = ax.normal * side
                 let a = w.start.v + ax.dir * s0 + n * h, b = w.start.v + ax.dir * s1 + n * h
                 var zones: [(ClearanceFinding.Kind, Double)] = []
-                let isSwing = side == swingSide && rules.checkDoorSwing
+                let isSwing = !o.slides && side == swingSide && rules.checkDoorSwing
                 if isSwing { zones.append((.doorSwing, Double(o.width))) }
                 if !(isSwing && Double(o.width) >= rules.doorApproachMM), rules.doorApproachMM > 0 {
                     zones.append((.doorApproach, rules.doorApproachMM))
@@ -230,7 +230,11 @@ public enum ClearanceCheck {
                         guard it.z0 < Double(o.sill + o.height), it.z1 > Double(o.sill) else { continue }
                         if kind == .doorApproach, swingHits.contains(it.inst.id) { continue }
                         guard ClearanceGeometry.overlap(it.corners, zone, epsilon: 1e-6) else { continue }
-                        if kind == .doorSwing { swingHits.insert(it.inst.id) }
+                        if kind == .doorSwing {
+                            swingHits.insert(it.inst.id)
+                            // The door may swing over it; in `swingHits` all the same, so no approach finding takes its place.
+                            if it.inst.allowsDoorOverlap { continue }
+                        }
                         let r = ClearanceGeometry.segmentDistance(a, b, it.corners)
                         out.append(ClearanceFinding(kind: kind, levelId: level.id, instanceId: it.inst.id, otherId: o.id, otherKind: .door,
                                                     distanceMM: r.distance, limitMM: depth, overlaps: kind == .doorSwing || r.overlaps, position: mid(r)))

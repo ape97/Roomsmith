@@ -1,6 +1,6 @@
 ---
 format: roomsmith
-schema: 5
+schema: 6
 id: e84855a5-2f5f-484b-b705-54eab99a5172
 name: Demo Apartment
 revision: 185

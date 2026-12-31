@@ -168,6 +168,7 @@ struct SidebarObjectsView: View {
             TextField("Search objects", text: $search)
                 .textFieldStyle(.roundedBorder)
                 .padding(.horizontal, 8).padding(.bottom, 6)
+                .help("Filter the objects of this level by name or type")
                 .accessibilityIdentifier("objectSearch")
             ScrollViewReader { proxy in
                 List(selection: $model.selection) {
@@ -194,6 +195,9 @@ struct SidebarObjectsView: View {
                                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                             }
                             .buttonStyle(.plain)
+                            .help(!search.isEmpty ? "Sections stay open while searching"
+                                  : collapsedSections.contains(section.rawValue) ? "Show the \(ObjectTree.sectionTitle(section).lowercased())"
+                                  : "Hide the \(ObjectTree.sectionTitle(section).lowercased())")
                         }
                     }
                 }

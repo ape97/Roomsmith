@@ -33,6 +33,8 @@ struct LibraryTileView: View {
     var isNew = false
     /// Called when the user clicks, previews, edits, drags or places the tile.
     var onSeen: (() -> Void)?
+    var tip: String?
+    var editTip = "Edit this furniture"
     @State private var hover = false
     @FocusState private var focused: Bool
 
@@ -41,16 +43,19 @@ struct LibraryTileView: View {
             ZStack(alignment: .topTrailing) {
                 LibraryPicture(image: image, side: nil)
                     .overlay(alignment: .bottomTrailing) { if isNew { NewBadge().padding(3) } }
+                    .help(hint)
                 if hover || focused, let edit = actions.edit {
                     Button(action: edit) { Image(systemName: "pencil.circle.fill").font(.title3) }
                         .buttonStyle(.borderless)
                         .padding(3)
-                        .help("Edit")
+                        .help(editTip)
                         .accessibilityLabel("Edit")
                 }
             }
             Text(title).font(.caption.weight(.medium)).lineLimit(1).foregroundStyle(Color(nsColor: .labelColor))
+                .help(hint)
             Text(subtitle).font(.caption2).lineLimit(1).foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .help(hint)
         }
         .contentShape(Rectangle())
         .focusable()
@@ -71,6 +76,8 @@ struct LibraryTileView: View {
         .accessibilityAction(named: "Preview") { onSeen?(); actions.preview?() }
         .accessibilityAction(named: "Edit") { onSeen?(); actions.edit?() }
     }
+
+    private var hint: String { tip ?? "\(title): drag into the plan or 3D view, double-click to preview" }
 }
 
 /// A flowing grid of tiles.
@@ -116,6 +123,7 @@ struct CollapsibleSection<Content: View, Menu: View>: View {
             .foregroundStyle(Color(nsColor: .labelColor))
             .padding(.horizontal, 8)
             .contextMenu { menu }
+            .help(forceOpen ? "Stays open while searching or filtering" : open ? "Collapse \(title)" : "Expand \(title)")
             .accessibilityLabel("\(title), \(open ? "expanded" : "collapsed")")
             .accessibilityAddTraits(.isHeader)
             if open { content }

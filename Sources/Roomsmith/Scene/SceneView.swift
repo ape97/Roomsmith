@@ -29,10 +29,10 @@ enum SceneViewMode: String, CaseIterable, Identifiable {
     var help: String {
         switch self {
         case .orbit: "Orbit: drag to turn around the point looked at, ⇧ drag or right drag to pan, scroll or pinch to zoom"
-        case .free: "Free camera: drag to look, ⇧ drag or right drag to slide, W A S D fly, Q E down/up, ⇧ faster, ⌥ slower"
+        case .free: "Free camera: fly anywhere, drag to look, ⇧ drag or right drag to slide"
         case .top: "Top: drag to pan, scroll or pinch to zoom"
         case .aerial: "Aerial: bird's-eye view of the whole level"
-        case .firstPerson: "First person: W A S D walk, hold Space to walk through walls and furniture, drag to look, click to capture the mouse, Esc to release"
+        case .firstPerson: "First person: walk through the rooms at eye height"
         }
     }
 }
@@ -45,6 +45,7 @@ final class SceneUIState {
     var hud: String?
     /// Walk mode readout (eye height, speed, field of view, scale); nil outside first person.
     var walk: WalkHUDInfo?
+    @ObservationIgnored let keyHints = KeyHintModel()
     @ObservationIgnored weak var renderer: SceneRenderer?
 }
 
@@ -72,6 +73,7 @@ struct SceneView: View {
         // size of the split-view detail (that made the window re-run constraints forever).
         SceneCanvas(model: model, ui: ui, options: options)
             .frame(minWidth: 0, minHeight: 0)
+            .overlay { SceneCrosshair(ui: ui) }
             .overlay { overlay }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(summary.text(model.project, revision: model.store.contentRevision, levelId: model.activeLevel?.id ?? model.activeLevelId,
@@ -116,17 +118,10 @@ struct SceneView: View {
 
     private var overlay: some View {
         VStack {
-            // View > 3D Controls (AppModel.showSceneControls) hides the floating bars; the HUD stays.
+            // View > 3D Controls (AppModel.showSceneControls) hides the floating bars; key hints and readouts stay.
             if model.showSceneControls { controls }
             Spacer()
-            if let w = ui.walk, ui.viewMode == .firstPerson { walkHud(w) }
-            if let hud = ui.hud {
-                Text(hud)
-                    .font(.system(.body, design: .monospaced))
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .glassPanel(in: Capsule())
-                    .accessibilityIdentifier("sceneView.hud")
-            }
+            SceneKeyHints(ui: ui)
         }
         .padding(12)
     }
@@ -162,7 +157,7 @@ struct SceneView: View {
                     Button { ui.renderer?.resetView() } label: {
                         Label("Reset view", systemImage: "arrow.counterclockwise")
                     }
-                    .help("Reset view")
+                    .help("Reset the camera to the start view")
                     .accessibilityIdentifier("sceneView.reset")
                     SavedViewsButton(ui: ui)
                     displayMenu
@@ -174,28 +169,6 @@ struct SceneView: View {
                 .padding(6)
                 .glassPanel(in: RoundedRectangle(cornerRadius: 10), interactive: true)
             }
-        }
-    }
-
-    /// Walk readout: eye height, speed, field of view mode, optional 1 m reference bar.
-    private func walkHud(_ w: WalkHUDInfo) -> some View {
-        VStack(spacing: 6) {
-            if let pt = w.scalePoints {
-                VStack(spacing: 2) {
-                    Rectangle().fill(Color.primary).frame(width: CGFloat(pt), height: 3)
-                    Text(String(format: "1 m at %.1f m", Double(w.scaleDepthDm) / 10)).font(.caption2.monospacedDigit())
-                }
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .glassPanel(in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityIdentifier("sceneView.walk.scale")
-            }
-            Text(String(format: "Eye %.2f m%@   %.1f m/s   FOV %d° %@", Double(w.eyeMm) / 1000, w.crouching ? " (crouching)" : "",
-                        Double(w.speedTenthsMps) / 10, w.fovDeg, w.calibrated ? "calibrated" : "standard")
-                 + (w.locked ? "   Esc frees the mouse" : "   click captures the mouse"))
-                .font(.system(.callout, design: .monospaced))
-                .padding(.horizontal, 12).padding(.vertical, 5)
-                .glassPanel(in: Capsule())
-                .accessibilityIdentifier("sceneView.walk.hud")
         }
     }
 
@@ -231,9 +204,9 @@ struct SceneView: View {
         .accessibilityIdentifier("sceneView.display")
         .popover(isPresented: $showDisplay, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Ceilings", isOn: $model.showCeilings)
-                Toggle("Lamps", isOn: $model.showLamps)
-                Toggle("Only active level", isOn: $model.onlyActiveLevel)
+                Toggle("Ceilings", isOn: $model.showCeilings).help("Show the ceilings of the rooms")
+                Toggle("Lamps", isOn: $model.showLamps).help("Show lamps in the 3D view")
+                Toggle("Only active level", isOn: $model.onlyActiveLevel).help("Hide all other levels")
                 Divider()
                 Text("Wall opacity").font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
@@ -241,6 +214,7 @@ struct SceneView: View {
                         Button(title) { model.wallOpacity = value }
                             .buttonStyle(.bordered)
                             .tint(abs(model.wallOpacity - value) < 0.01 ? Color.accentColor : nil)
+                            .help(value == 1 ? "Solid walls" : "See through the walls: \(title) opacity")
                             .accessibilityIdentifier("sceneView.wallOpacity.\(Int(value * 100))")
                     }
                 }

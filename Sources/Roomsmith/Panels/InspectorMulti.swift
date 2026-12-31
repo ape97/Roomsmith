@@ -25,9 +25,9 @@ struct InspectorMultiView: View {
                     .help("Group the selected furniture")
             }
             Section("Move by") {
-                LabeledContent("Δx") { PendingLengthField(title: "Move x", text: $dxText, unit: u) }
-                LabeledContent("Δy") { PendingLengthField(title: "Move y", text: $dyText, unit: u) }
-                LabeledContent("Δz") { PendingLengthField(title: "Move z", text: $dzText, unit: u) }
+                LabeledContent("Δx") { PendingLengthField(title: "Move x", text: $dxText, unit: u, tip: "Distance along x in \(u.rawValue); negative moves left") }
+                LabeledContent("Δy") { PendingLengthField(title: "Move y", text: $dyText, unit: u, tip: "Distance along y in \(u.rawValue); negative moves down in the plan") }
+                LabeledContent("Δz") { PendingLengthField(title: "Move z", text: $dzText, unit: u, tip: "Change of height in \(u.rawValue); negative moves down") }
                 Button("Move") {
                     guard let d = move else { return }
                     let free = model.movableIds(ids)
@@ -35,10 +35,12 @@ struct InspectorMultiView: View {
                 }
                 .controlSize(.small)
                 .disabled(move == nil || move == P3.zero)
+                .help(move == nil || move == P3.zero ? "Enter a distance in Δx, Δy or Δz first" : "Move the selection by these distances; locked objects stay")
             }
             Section("Rotate") {
-                LabeledContent("Angle") { PendingAngleField(title: "Rotate angle", text: $angleText) }
+                LabeledContent("Angle") { PendingAngleField(title: "Rotate angle", text: $angleText, tip: "Angle in degrees; positive turns counter-clockwise") }
                 Button("Rotate") { if let a = angle { model.rotate(ids, by: a) } }.controlSize(.small).disabled(angle == nil || angle == 0)
+                    .help(angle == nil || angle == 0 ? "Enter an angle other than 0 first" : "Turn the selection by this angle")
             }
             Section("Align") {
                 HStack {
@@ -56,7 +58,7 @@ struct InspectorMultiView: View {
     private func alignButton(_ title: String, _ icon: String, _ edge: Edge, _ ids: [UUID]) -> some View {
         Button { align(edge, ids) } label: { Label(title, systemImage: icon).labelStyle(.iconOnly) }
             .controlSize(.small)
-            .help("Align \(title.lowercased()) edges")
+            .help(alignTargets(ids).count < 2 ? "Select at least two objects to align \(title.lowercased()) edges" : "Align \(title.lowercased()) edges")
             .disabled(alignTargets(ids).count < 2)
     }
 
@@ -149,6 +151,7 @@ struct PendingLengthField: View {
     var range: ClosedRange<MM> = -coordinateLimit ... coordinateLimit
     /// Product dimensions must not be empty; move offsets may.
     var emptyIsZero = true
+    var tip: String?
 
     var body: some View {
         let invalid = PendingInput.length(text, unit: unit, range: range, emptyIsZero: emptyIsZero) == nil
@@ -161,6 +164,7 @@ struct PendingLengthField: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.red, lineWidth: invalid ? 1.5 : 0))
                 .accessibilityLabel(title)
                 .accessibilityValue(invalid ? "\(text), invalid" : text)
+                .help(tip ?? "\(title) in \(unit.rawValue)")
             if invalid {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.caption)
                     .help("Enter a number, for example 2.4 \(unit.rawValue)")
@@ -174,6 +178,7 @@ struct PendingLengthField: View {
 struct PendingAngleField: View {
     let title: String
     @Binding var text: String
+    var tip: String?
 
     var body: some View {
         let invalid = PendingInput.angle(text) == nil
@@ -186,6 +191,7 @@ struct PendingAngleField: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.red, lineWidth: invalid ? 1.5 : 0))
                 .accessibilityLabel(title)
                 .accessibilityValue(invalid ? "\(text), invalid" : text)
+                .help(tip ?? "\(title) in degrees")
             if invalid {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.caption)
                     .help("Enter an angle in degrees, for example 90")

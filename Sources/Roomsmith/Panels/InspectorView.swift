@@ -59,6 +59,7 @@ struct BuildingLockHint: View {
             Section {
                 LabeledContent {
                     Button("Unlock") { model.setBuildingLocked(false) }.controlSize(.small)
+                        .help("Unlock the building so walls, rooms and openings can be edited (⇧⌘L)")
                 } label: {
                     Label("The building is locked", systemImage: "lock.fill")
                 }
@@ -74,6 +75,7 @@ struct LockToggle: View {
 
     var body: some View {
         Toggle("Locked", isOn: Binding(get: { locked }, set: { v in model.perform(v ? "Lock" : "Unlock") { try $0.setLocked([id], v) } }))
+            .help(locked ? "Locked: cannot be moved or edited. Switch off to unlock (⌘L)" : "Lock against moving and editing (⌘L)")
     }
 }
 
@@ -119,7 +121,7 @@ struct InspectorProjectView: View {
         Form {
             Section("Project") {
                 LabeledContent("Name") {
-                    NameField(title: "Project name", value: p.name) { v in model.perform("Rename Project") { $0.name = v } }
+                    NameField(title: "Project name", value: p.name, tip: "Name of the project; Return applies") { v in model.perform("Rename Project") { $0.name = v } }
                 }
                 LabeledContent("Revision") { Text("\(p.revision)").monospacedDigit() }
                 LabeledContent("Unit") { Text(p.settings.displayUnit.rawValue) }

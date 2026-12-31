@@ -24,19 +24,22 @@ public struct FurnitureTransfer: Codable, Sendable, Equatable {
         public var locked: Bool
         public var lightOn: Bool = true
         public var allowsOverlap: Bool = false
+        /// nil = false, so a transfer of a piece without the flag carries no key.
+        public var allowsDoorOverlap: Bool?
         /// Option group id → chosen choice id, in the ids of the source project.
         public var optionSelection: [UUID: UUID] = [:]
 
         init(definitionId: UUID, name: String, position: P3, rotationDeg: Double, size: Size3?, materialOverrides: [UUID: UUID],
              stateId: UUID?, productId: UUID?, visible: Bool, locked: Bool, lightOn: Bool = true, allowsOverlap: Bool = false,
-             optionSelection: [UUID: UUID] = [:]) {
+             allowsDoorOverlap: Bool = false, optionSelection: [UUID: UUID] = [:]) {
             self.optionSelection = optionSelection
             self.definitionId = definitionId; self.name = name; self.position = position; self.rotationDeg = rotationDeg
             self.size = size; self.materialOverrides = materialOverrides; self.stateId = stateId; self.productId = productId
             self.visible = visible; self.locked = locked; self.lightOn = lightOn; self.allowsOverlap = allowsOverlap
+            self.allowsDoorOverlap = allowsDoorOverlap ? true : nil
         }
 
-        /// Transfers written before `lightOn`, `allowsOverlap` and `optionSelection` existed carry none of these keys; they get the defaults.
+        /// Transfers written before `lightOn`, `allowsOverlap`, `allowsDoorOverlap` and `optionSelection` existed carry none of these keys; they get the defaults.
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             definitionId = try c.decode(UUID.self, forKey: .definitionId)
@@ -51,6 +54,7 @@ public struct FurnitureTransfer: Codable, Sendable, Equatable {
             locked = try c.decode(Bool.self, forKey: .locked)
             lightOn = try c.decodeIfPresent(Bool.self, forKey: .lightOn) ?? true
             allowsOverlap = try c.decodeIfPresent(Bool.self, forKey: .allowsOverlap) ?? false
+            allowsDoorOverlap = try c.decodeIfPresent(Bool.self, forKey: .allowsDoorOverlap)
             optionSelection = try c.decodeIfPresent([UUID: UUID].self, forKey: .optionSelection) ?? [:]
         }
     }
@@ -105,7 +109,7 @@ public struct FurnitureTransfer: Codable, Sendable, Equatable {
                                              size: inst.size, materialOverrides: inst.materialOverrides, stateId: inst.stateId,
                                              productId: inst.productId, visible: inst.visible, locked: inst.locked,
                                              lightOn: inst.lightOn, allowsOverlap: inst.allowsOverlap,
-                                             optionSelection: inst.optionSelection))
+                                             allowsDoorOverlap: inst.allowsDoorOverlap, optionSelection: inst.optionSelection))
         }
         for mid in materialIds {
             guard let m = project.material(mid) else { continue }  // built-in palette entries are not project materials
@@ -355,6 +359,7 @@ public struct FurnitureTransfer: Codable, Sendable, Equatable {
             p.instances[idx].locked = props.locked
             p.instances[idx].lightOn = props.lightOn
             p.instances[idx].allowsOverlap = props.allowsOverlap
+            p.instances[idx].allowsDoorOverlap = props.allowsDoorOverlap ?? false
             // A reused built-in design keeps its ids; keep only the choices it really has.
             var selection: [UUID: UUID] = [:]
             for (g, c) in props.optionSelection {

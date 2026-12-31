@@ -67,9 +67,11 @@ struct SavedViewsButton: View {
                 TextField("View name", text: $newName)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(save)
+                    .help("Name for the current view; Return saves it")
                     .accessibilityIdentifier("sceneView.savedViews.name")
                 Button("Save", action: save)
                     .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .help("Save the current 3D view under this name")
                     .accessibilityIdentifier("sceneView.savedViews.save")
             }
             Text("Saving under an existing name replaces that view.")
@@ -88,9 +90,10 @@ struct SavedViewsButton: View {
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { commitRename(c.id) }
                     .onExitCommand { editing = nil }
+                    .help("New name; Return applies, Esc cancels")
                     .accessibilityIdentifier("sceneView.savedViews.renameField")
                 Button { commitRename(c.id) } label: { Label("Done", systemImage: "checkmark") }
-                    .help("Rename")
+                    .help("Apply the new name")
             } else {
                 Button { model.applyView(c.id) } label: {
                     Text(c.name).lineLimit(1).truncationMode(.middle)
@@ -101,7 +104,7 @@ struct SavedViewsButton: View {
                 .help("Go to this view")
                 .accessibilityIdentifier("sceneView.savedViews.apply")
                 Button { editName = c.name; editing = c.id } label: { Label("Rename", systemImage: "pencil") }
-                    .help("Rename")
+                    .help("Rename this view")
                     .accessibilityIdentifier("sceneView.savedViews.rename")
                 Button(role: .destructive) { model.deleteView(c.id) } label: { Label("Delete", systemImage: "trash") }
                     .help("Delete (undo with ⌘Z)")

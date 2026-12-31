@@ -10,6 +10,7 @@ extension PlanNSView {
     func point(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
 
     func syncModifiers(_ e: NSEvent) {
+        heldModifiers = e.modifierFlags
         // Option, or Space during a move drag (fine move), switches snapping and contact stops off.
         let off = e.modifierFlags.contains(.option) || fineMoveActive
         if model.snapSuspended != off { model.snapSuspended = off }
@@ -117,6 +118,7 @@ extension PlanNSView {
     func endPan() {
         panning = false
         (model.tool == .hand || spaceDown ? NSCursor.openHand : NSCursor.arrow).set()
+        needsDisplay = true
     }
 
     func continuePan(_ pt: CGPoint) {
@@ -560,7 +562,8 @@ extension PlanNSView {
         if e.keyCode == 49, model.tool != .wall || wallInput.isEmpty { // space
             if !spaceDown {
                 spaceDown = true
-                if moveDrag?.started == true { syncModifiers(e); needsDisplay = true } else { NSCursor.openHand.set() }
+                needsDisplay = true
+                if moveDrag?.started == true { syncModifiers(e) } else { NSCursor.openHand.set() }
             }
             return
         }
@@ -589,6 +592,7 @@ extension PlanNSView {
     override func keyUp(with e: NSEvent) {
         if e.keyCode == 49, spaceDown {
             spaceDown = false
+            needsDisplay = true
             syncModifiers(e)
             if panning { panning = false }
             (model.tool == .hand ? NSCursor.openHand : NSCursor.arrow).set()

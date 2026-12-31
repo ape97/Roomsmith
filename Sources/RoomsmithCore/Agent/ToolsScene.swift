@@ -122,6 +122,7 @@ enum Rows {
                 if let g = x.groupId { o["groupId"] = J.id(g) }
                 o["locked"] = .bool(x.locked); o["visible"] = .bool(x.visible)
                 o["allowsOverlap"] = .bool(x.allowsOverlap)
+                o["allowsDoorOverlap"] = .bool(x.allowsDoorOverlap)
             }
         case .group:
             if let x = p.group(e.id) {
@@ -546,15 +547,17 @@ enum SceneTools {
                 guard p.level(level) != nil else { throw ToolError.notFound("Level", level) }
                 let only = try a.uuidList("ids").map(Set.init)
                 let issues = CollisionChecker.check(p, levelId: level, only: only)
-                return page.result(issues, revision: p.revision, { i in
-                    var o: [String: JSONValue] = [
-                        "type": .string(i.kind.rawValue), "depthMm": J.mm(i.depth),
-                        "a": .object(["id": J.id(i.a), "name": .string(p.displayName(of: i.a))]),
-                    ]
-                    if let b = i.b { o["b"] = .object(["id": J.id(b), "name": .string(p.displayName(of: b))]) }
-                    return .object(o)
-                }, extra: ["levelId": J.id(level)])
+                return page.result(issues, revision: p.revision, { collisionJSON($0, p) }, extra: ["levelId": J.id(level)])
             },
         ]
+    }
+
+    static func collisionJSON(_ i: CollisionIssue, _ p: Project) -> JSONValue {
+        var o: [String: JSONValue] = [
+            "type": .string(i.kind.rawValue), "depthMm": J.mm(i.depth),
+            "a": .object(["id": J.id(i.a), "name": .string(p.displayName(of: i.a))]),
+        ]
+        if let b = i.b { o["b"] = .object(["id": J.id(b), "name": .string(p.displayName(of: b))]) }
+        return .object(o)
     }
 }

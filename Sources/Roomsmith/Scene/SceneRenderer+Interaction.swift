@@ -83,11 +83,11 @@ extension SceneRenderer {
     }
 
     /// Nearest pickable object along a ray: shown levels and shown pieces only (lamps are skipped while "Lamps" is off).
-    func pickNearest(origin: D3, dir: D3) -> PickIndex.Hit? {
+    func pickNearest(origin: D3, dir: D3, poses: OpeningMotion? = nil, doorway: (PickIndex.Hit) -> Void = { _ in }) -> PickIndex.Hit? {
         let p = model.project
         let lamps = options.showLamps ? [] : p.lampDefinitionIds
         return pickIndex.pick(origin: origin, dir: dir, project: p, levelShown: { levelShown($0) },
-                              instanceShown: { !lamps.contains($0.definitionId) })
+                              instanceShown: { !lamps.contains($0.definitionId) }, poses: poses, doorway: doorway)
     }
 
     func pickHit(at p: SIMD2<Double>) -> PickIndex.Hit? {
@@ -252,8 +252,8 @@ extension SceneRenderer {
         lastMousePoint = point
         pendingClick = nil
         if camera.rig.mode == .firstPerson {
-            // Walk mode: a double click works the door in view; a click captures the mouse (Esc frees it).
-            if clickCount >= 2, walk.toggleNearestOpening(tilt: option) { return }
+            // Walk mode: a double click works what is aimed at (the crosshair, or the pointer while it is free); a click captures the mouse (Esc frees it).
+            if clickCount >= 2, walk.workAimedTarget(at: walk.pointerLocked ? nil : point, tilt: option) { return }
             if walk.pointerLocked { return }
             walk.engagePointerLock()
             if walk.pointerLocked { return }
@@ -484,7 +484,8 @@ extension SceneRenderer {
             return true
         }
         if code == KeyCode.e, camera.rig.mode == .firstPerson, modifiers.intersection([.command, .control]).isEmpty {
-            if !isRepeat { _ = walk.toggleNearestOpening(tilt: modifiers.contains(.shift)) }
+            doorKeyHeld = true
+            if !isRepeat { _ = walk.workAimedTarget(tilt: modifiers.contains(.shift)) }
             return true
         }
         if camera.rig.mode == .free, KeyCode.flying.contains(code), modifiers.intersection([.command, .control]).isEmpty {
@@ -517,6 +518,7 @@ extension SceneRenderer {
         // The key leaves `pressedKeys` in every case: Space may be held both as Hand shortcut and as walk key.
         let wasDown = pressedKeys.remove(code) != nil
         var handled = wasDown
+        if code == KeyCode.e { doorKeyHeld = false }
         if code == KeyCode.space, fineHeld {
             fineHeld = false
             handled = true
@@ -535,6 +537,7 @@ extension SceneRenderer {
         let walked = !pressedKeys.isEmpty
         if spaceHeld { spaceHeld = false; handModeDidChange() }
         fineHeld = false
+        doorKeyHeld = false
         pressedKeys.removeAll()
         flight.stop()
         walk.releasePointerLock()

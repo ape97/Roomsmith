@@ -24,7 +24,7 @@ struct InspectorWallView: View {
                             model.perform("Move Wall End") { try $0.updateWall(id, end: v) }
                         }
                         LabeledContent("Length") {
-                            LengthField(title: "Wall length", value: length, unit: u, range: sizeLimit) { v in setLength(w, v) }
+                            LengthField(title: "Wall length", value: length, unit: u, range: sizeLimit, tip: "Length in \(u.rawValue); moves the end point along the wall") { v in setLength(w, v) }
                         }
                         LabeledContent("Thickness") {
                             LengthField(title: "Wall thickness", value: w.thickness, unit: u, range: sizeLimit) { v in
@@ -136,7 +136,9 @@ struct InspectorRoomView: View {
                     LabeledContent("Area") { Text(LengthUnit.areaText(Geo.area(r.points))).monospacedDigit() }
                     LabeledContent("Perimeter") { Text(u.format(MM(Geo.perimeter(r.points).rounded()))).monospacedDigit() }
                     Toggle("Show floor", isOn: Binding(get: { r.showFloor }, set: { v in model.perform("Show Floor") { try $0.updateRoom(id, showFloor: v) } }))
+                        .help("Draw the floor of this room")
                     Toggle("Show ceiling", isOn: Binding(get: { r.showCeiling }, set: { v in model.perform("Show Ceiling") { try $0.updateRoom(id, showCeiling: v) } }))
+                        .help("Draw the ceiling of this room")
                     }
                     .disabled(locked)
                     LockToggle(id: id, locked: r.locked)
@@ -214,13 +216,16 @@ struct InspectorOpeningView: View {
                         Picker("Kind", selection: Binding(get: { o.kind }, set: { k in model.perform("Set Opening Kind") { try $0.updateOpening(id, kind: k) } })) {
                             ForEach(OpeningKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                         }
+                        .help("Turn this opening into a door, window or plain gap")
                         LabeledContent("Name") { NameField(title: "Opening name", value: o.name, allowEmpty: true) { model.rename(id, to: $0) } }
-                        field("Offset", o.offset, u, nil) { v in model.perform("Set Opening Offset") { try $0.updateOpening(id, offset: v) } }
-                        field("Width", o.width, u, sizeLimit) { v in model.perform("Set Opening Width") { try $0.updateOpening(id, width: v) } }
-                        field("Height", o.height, u, sizeLimit) { v in model.perform("Set Opening Height") { try $0.updateOpening(id, height: v) } }
-                        field("Sill", o.sill, u, 0 ... sizeLimit.upperBound) { v in model.perform("Set Opening Sill") { try $0.updateOpening(id, sill: v) } }
+                        field("Offset", o.offset, u, nil, tip: "Distance from the wall start to the centre of the opening") { v in model.perform("Set Opening Offset") { try $0.updateOpening(id, offset: v) } }
+                        field("Width", o.width, u, sizeLimit, tip: "Clear width of the opening in \(u.rawValue)") { v in model.perform("Set Opening Width") { try $0.updateOpening(id, width: v) } }
+                        field("Height", o.height, u, sizeLimit, tip: "Height of the opening in \(u.rawValue)") { v in model.perform("Set Opening Height") { try $0.updateOpening(id, height: v) } }
+                        field("Sill", o.sill, u, 0 ... sizeLimit.upperBound, tip: "Height of the lower edge above the floor in \(u.rawValue)") { v in model.perform("Set Opening Sill") { try $0.updateOpening(id, sill: v) } }
                         Toggle("Mirrored", isOn: Binding(get: { o.flipped }, set: { v in model.perform("Mirror Opening") { try $0.updateOpening(id, flipped: v) } }))
+                            .help(o.kind == .opening ? "No effect on a plain gap" : (o.slides ? "Slide the door open to the other side" : "Move the hinge to the other side"))
                         Toggle("Opens inward", isOn: Binding(get: { o.inward }, set: { v in model.perform("Set Opening Side") { try $0.updateOpening(id, inward: v) } }))
+                            .help(o.kind == .opening ? "No effect on a plain gap" : (o.slides ? "No effect on a sliding door, it stays inside the wall" : "Which side of the wall the leaf swings to"))
                     }
                     .disabled(locked)
                     LockToggle(id: id, locked: o.locked)
@@ -235,14 +240,14 @@ struct InspectorOpeningView: View {
                         Picker("Handle", selection: Binding(get: { o.handle }, set: { v in model.perform("Set Opening Handle") { try $0.updateOpening(id, handle: v) } })) {
                             ForEach(OpeningHandle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                         }
-                        .help("Handle on both faces of the leaf, on the side opposite the hinge")
+                        .help(o.slides ? "Handle on each of the two panels" : "Handle on both faces of the leaf, on the side opposite the hinge")
                         .disabled(o.kind == .window && o.style == .fixed)
                         Picker("Glass", selection: Binding(get: { o.glassType }, set: { v in model.perform("Set Opening Glass") { try $0.updateOpening(id, glassType: v) } })) {
                             ForEach(OpeningGlass.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                         }
                         .help("Glass type of windows and glazed doors")
                         .disabled(!hasGlass)
-                        field("Frame width", o.frameWidth, u, 20 ... 150) { v in model.perform("Set Frame Width") { try $0.updateOpening(id, frameWidth: v) } }
+                        field("Frame width", o.frameWidth, u, 20 ... 150, tip: "Width of the frame profile, 20 to 150 mm") { v in model.perform("Set Frame Width") { try $0.updateOpening(id, frameWidth: v) } }
                         Stepper("Vertical bars: \(o.mullionCols)", value: Binding(get: { o.mullionCols }, set: { v in model.perform("Set Opening Bars") { try $0.updateOpening(id, mullionCols: v) } }), in: 0 ... 6)
                             .help("Number of vertical glazing bars")
                             .disabled(!hasGlass)
@@ -282,9 +287,10 @@ struct InspectorOpeningView: View {
         }
     }
 
-    private func field(_ title: String, _ v: MM, _ u: LengthUnit, _ range: ClosedRange<MM>?, _ commit: @escaping (MM) -> Bool) -> some View {
+    private func field(_ title: String, _ v: MM, _ u: LengthUnit, _ range: ClosedRange<MM>?, tip: String,
+                       _ commit: @escaping (MM) -> Bool) -> some View {
         LabeledContent(title) {
-            LengthField(title: title, value: v, unit: u, range: range ?? (-coordinateLimit ... coordinateLimit), onCommit: commit)
+            LengthField(title: title, value: v, unit: u, range: range ?? (-coordinateLimit ... coordinateLimit), tip: tip, onCommit: commit)
         }
     }
 }
@@ -304,7 +310,7 @@ struct InspectorDimensionView: View {
                     PointFields(title: "From", point: d.a, unit: u) { v in model.perform("Move Dimension") { try $0.updateDimension(id, a: v) } }
                     PointFields(title: "To", point: d.b, unit: u) { v in model.perform("Move Dimension") { try $0.updateDimension(id, b: v) } }
                     LabeledContent("Offset") {
-                        LengthField(title: "Dimension offset", value: d.offset, unit: u) { v in
+                        LengthField(title: "Dimension offset", value: d.offset, unit: u, tip: "Distance of the dimension line from the measured points, in \(u.rawValue)") { v in
                             model.perform("Set Dimension Offset") { try $0.updateDimension(id, offset: v) }
                         }
                     }

@@ -48,10 +48,11 @@ struct PhotoToFurnitureSheet: View {
                 dimensionFields
                 TextField("What is it? (e.g. three-seat sofa)", text: $hint)
                     .textFieldStyle(.roundedBorder).accessibilityIdentifier("photoHint")
+                    .help("Optional hint that helps pick the right template")
                 if improveEntryId != nil { keepFields }
                 Button(proposal == nil ? "Analyse" : "Analyse Again") { Task { await analyse() } }
                     .disabled(images.isEmpty || busy)
-                    .help("Reads the photos on this Mac (nothing is sent anywhere) and proposes a design")
+                    .help(images.isEmpty ? "Add at least one photo first" : "Reads the photos on this Mac (nothing is sent anywhere) and proposes a design")
                     .accessibilityIdentifier("photoAnalyse")
                 if busy { ProgressView().controlSize(.small) }
                 if let problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout) }
@@ -74,6 +75,7 @@ struct PhotoToFurnitureSheet: View {
                 Text("Photos (\(images.count) of \(FurnitureFromPhoto.maxPhotos))").font(.callout.weight(.medium))
                 Spacer()
                 Button("Choose…") { importing = true }.disabled(images.count >= FurnitureFromPhoto.maxPhotos || busy)
+                    .help(images.count >= FurnitureFromPhoto.maxPhotos ? "The maximum number of photos is reached" : "Pick image files to analyse")
                     .accessibilityIdentifier("photoChoose")
             }
             ZStack {
@@ -114,16 +116,20 @@ struct PhotoToFurnitureSheet: View {
 
     private func dimField(_ title: String, _ text: Binding<String>) -> some View {
         TextField(title, text: text).textFieldStyle(.roundedBorder).accessibilityLabel("\(title) in millimetres")
+            .help("Real \(title.lowercased()) in mm, or with cm / m; leave empty if unknown")
     }
 
     private var keepFields: some View {
-        DisclosureGroup("Keep these values from the saved design") {
+        DisclosureGroup {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)], alignment: .leading) {
                 ForEach(ParamField.allCases, id: \.self) { f in
                     Toggle(Self.title(f), isOn: Binding(get: { keep.contains(f) }, set: { if $0 { keep.insert(f) } else { keep.remove(f) } }))
                         .toggleStyle(.checkbox)
+                        .help("Keep the saved \(Self.title(f).lowercased()) instead of the value from the photos")
                 }
             }
+        } label: {
+            Text("Keep these values from the saved design").help("Choose which values the new photos must not change")
         }
     }
 
@@ -140,6 +146,7 @@ struct PhotoToFurnitureSheet: View {
                 if improveEntryId == nil {
                     TextField("Name", text: $name, prompt: Text(FurnitureFromPhoto.defaultName(hint: hint, template: p.template)))
                         .textFieldStyle(.roundedBorder).accessibilityIdentifier("photoName")
+                        .help("Name in the library; empty uses the suggested one")
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -151,13 +158,14 @@ struct PhotoToFurnitureSheet: View {
             Spacer()
             if improveEntryId != nil {
                 Button("Apply to Entry") { applyImprovement() }.disabled(proposal == nil || busy)
+                    .help(proposal == nil ? "Analyse the photos first" : "Update the library entry with this proposal")
                     .keyboardShortcut(.defaultAction).accessibilityIdentifier("photoApply")
             } else {
                 Button("Continue in Builder…") { continueInBuilder() }.disabled(proposal == nil || busy)
-                    .help("Open the furniture builder with this proposal to adjust it")
+                    .help(proposal == nil ? "Analyse the photos first" : "Open the furniture builder with this proposal to adjust it")
                     .accessibilityIdentifier("photoContinue")
                 Button("Save to Library") { saveToLibrary() }.disabled(proposal == nil || busy)
-                    .keyboardShortcut(.defaultAction).help("Keep it in the AI section of the library, with the photos")
+                    .keyboardShortcut(.defaultAction).help(proposal == nil ? "Analyse the photos first" : "Keep it in the AI section of the library, with the photos")
                     .accessibilityIdentifier("photoSave")
             }
         }

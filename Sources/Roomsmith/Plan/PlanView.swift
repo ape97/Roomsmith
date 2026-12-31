@@ -17,10 +17,12 @@ import RoomsmithCore
 struct PlanView: View {
     @Environment(AppModel.self) private var model
     @State private var summary = SceneSummaryCache()
+    @State private var keyHints = KeyHintModel()
 
     var body: some View {
         // Reading these makes SwiftUI call `updateNSView` whenever one of them changes.
         PlanCanvas(model: model,
+                   keyHints: keyHints,
                    projectId: model.project.id,
                    revision: model.store.contentRevision,
                    levelId: model.activeLevel?.id ?? model.activeLevelId,
@@ -31,6 +33,7 @@ struct PlanView: View {
                    viewRequest: model.planViewRequest,
                    snapSuspended: model.snapSuspended,
                    lastError: model.lastError)
+            .overlay { PlanKeyHints(model: keyHints) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(summary.text(model.project, revision: model.store.contentRevision, levelId: model.activeLevel?.id ?? model.activeLevelId,
                                              selected: model.selection.count, view: "Floor plan"))
@@ -41,6 +44,7 @@ struct PlanView: View {
 /// SwiftUI wrapper around the AppKit plan canvas.
 struct PlanCanvas: NSViewRepresentable {
     let model: AppModel
+    let keyHints: KeyHintModel
     let projectId: UUID
     let revision: Int64
     let levelId: UUID
@@ -54,7 +58,7 @@ struct PlanCanvas: NSViewRepresentable {
     let lastError: String?
 
     func makeNSView(context: Context) -> PlanNSView {
-        let view = PlanNSView(model: model)
+        let view = PlanNSView(model: model, keyHints: keyHints)
         view.restoreViewport()
         return view
     }

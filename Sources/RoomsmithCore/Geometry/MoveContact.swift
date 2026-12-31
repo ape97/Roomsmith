@@ -5,6 +5,10 @@ import simd
 // (the things the collision check paints red), is pulled flush when it ends up close to one, and pushes through when
 // it is dragged clearly further. Pure geometry, shared by the 2D plan and the 3D view.
 
+/// Which pose of a piece a contact shape belongs to. A piece in a moving state has its real parts (`open`) and its
+/// outline with doors and drawers closed (`closed`), and each pair uses one of the two (see `MoveContact.passes`).
+enum ContactPose: Sendable, Equatable { case only, open, closed }
+
 /// Footprint (and height range) of one dragged piece at its start position.
 public struct ContactBody: Sendable, Equatable {
     public var rect: OrientedRect
@@ -14,8 +18,13 @@ public struct ContactBody: Sendable, Equatable {
     public var polygon: [V2]?
     /// A swinging part of the piece (open door); it passes through the swinging parts of other pieces.
     public var swings: Bool
-    public init(rect: OrientedRect, z0: Double, z1: Double, polygon: [V2]? = nil, swings: Bool = false) {
+    /// `FurnitureInstance.allowsDoorOverlap` of the piece.
+    public var allowsDoorOverlap: Bool
+    var pose = ContactPose.only
+    public init(rect: OrientedRect, z0: Double, z1: Double, polygon: [V2]? = nil, swings: Bool = false,
+                allowsDoorOverlap: Bool = false) {
         self.rect = rect; self.z0 = z0; self.z1 = z1; self.polygon = polygon; self.swings = swings
+        self.allowsDoorOverlap = allowsDoorOverlap
     }
 }
 
@@ -30,11 +39,24 @@ public struct ContactObstacle: Sendable, Equatable {
     /// Set for a thin strip in front of a wall (skirting board): the unit normal of its front face. A piece that starts
     /// flush at the wall, so inside the strip, is pushed out to this face instead of passing through.
     public var front: V2?
+    /// The sector a room door swings through.
+    var doorSwing: Bool
+    /// Furniture, with its `allowsDoorOverlap` and `pose` (see `ContactBody`).
+    var isPiece: Bool
+    var allowsDoorOverlap: Bool
+    var pose: ContactPose
     var lo: V2
     var hi: V2
     var normals: [V2]
 
     public init(polygon: [V2], z0: Double, z1: Double, id: UUID? = nil, swings: Bool = false, front: V2? = nil) {
+        self.init(polygon: polygon, z0: z0, z1: z1, id: id, swings: swings, front: front, doorSwing: false)
+    }
+
+    init(polygon: [V2], z0: Double, z1: Double, id: UUID?, swings: Bool = false, front: V2? = nil, doorSwing: Bool = false,
+         isPiece: Bool = false, allowsDoorOverlap: Bool = false, pose: ContactPose = .only) {
+        self.doorSwing = doorSwing; self.isPiece = isPiece
+        self.allowsDoorOverlap = allowsDoorOverlap; self.pose = pose
         self.polygon = polygon; self.z0 = z0; self.z1 = z1; self.id = id; self.swings = swings; self.front = front
         var lo = polygon.first ?? V2(0, 0), hi = lo
         for q in polygon.dropFirst() { lo = simd_min(lo, q); hi = simd_max(hi, q) }
@@ -67,6 +89,7 @@ public enum MoveContact {
     public static func bodies(project p: Project, levelId: UUID, ids: Set<UUID>) -> [ContactBody] {
         var all = ids
         for g in p.groups where ids.contains(g.id) { all.formUnion(g.memberIds) }
+        let usesDoorOverlap = p.instances.contains(where: \.allowsDoorOverlap)
         var out: [ContactBody] = []
         for inst in p.instances where all.contains(inst.id) && inst.levelId == levelId && inst.visible {
             guard let def = p.definition(inst.definitionId), !CollisionChecker.isFree(inst, definition: def) else { continue }
@@ -74,10 +97,17 @@ public enum MoveContact {
             let rect = FurnitureResolver.footprint(of: inst, definition: def)
             let z0 = Double(inst.position.z), z1 = Double(inst.position.z + size.height)
             // A piece in a moving state moves as its real parts (open doors), not as one rectangle around them.
+            func add(_ polygon: [V2]?, swings: Bool = false, pose: ContactPose = .only) {
+                var body = ContactBody(rect: rect, z0: z0, z1: z1, polygon: polygon, swings: swings,
+                                       allowsDoorOverlap: inst.allowsDoorOverlap)
+                body.pose = pose
+                out.append(body)
+            }
             if let parts = FurnitureResolver.collisionParts(of: inst, definition: def) {
-                for part in parts { out.append(ContactBody(rect: rect, z0: z0, z1: z1, polygon: part.outline, swings: part.swings)) }
+                for part in parts { add(part.outline, swings: part.swings, pose: usesDoorOverlap ? .open : .only) }
+                if usesDoorOverlap { add(FurnitureResolver.closedOutline(of: inst, definition: def), pose: .closed) }
             } else {
-                out.append(ContactBody(rect: rect, z0: z0, z1: z1, polygon: FurnitureResolver.footprintPolygon(of: inst, definition: def)))
+                add(FurnitureResolver.footprintPolygon(of: inst, definition: def))
             }
         }
         return out
@@ -105,6 +135,14 @@ public enum MoveContact {
     }
 
     // MARK: Resolve
+
+    /// This piece and this obstacle never stop each other, in line with what `CollisionChecker.check` reports.
+    static func passes(_ b: ContactBody, _ o: ContactObstacle) -> Bool {
+        if o.doorSwing { return b.allowsDoorOverlap || b.pose == .closed }
+        if b.swings && o.swings { return true } // open doors of two pieces pass each other (the check still reports deep crossings)
+        if o.isPiece && (b.allowsDoorOverlap || o.allowsDoorOverlap) { return b.pose == .open || o.pose == .open }
+        return b.pose == .closed || o.pose == .closed
+    }
 
     /// Resolves a wanted displacement `raw` of the pieces `moving` against `obstacles`.
     ///
@@ -163,7 +201,7 @@ public enum MoveContact {
         for o in obstacles {
             guard let f = o.front else { continue }
             let (b0, b1) = range(o.polygon, f, offset: 0)
-            for i in moving.indices where meets(i, o) && penetration(outlines[i], o.polygon) != nil {
+            for i in moving.indices where meets(i, o) && !passes(moving[i], o) && penetration(outlines[i], o.polygon) != nil {
                 // Deeper than the board: the piece was pushed into the wall on purpose.
                 if behind(i, o, f, V2(0, 0)) <= b1 - b0 + 1 { strips.append((i, o, f)) }
             }
@@ -181,7 +219,7 @@ public enum MoveContact {
         guard strips.allSatisfy({ behind($0.body, $0.obstacle, $0.front, e) <= margin }) else { return nil }
         if let axis, abs(axis.x * e.y - axis.y * e.x) > touch { return nil }
         for o in obstacles {
-            for i in moving.indices where meets(i, o) && !(moving[i].swings && o.swings) {
+            for i in moving.indices where meets(i, o) && !passes(moving[i], o) {
                 if penetration(outlines[i].map { $0 + e }, o.polygon) != nil, penetration(outlines[i], o.polygon) == nil { return nil }
             }
         }
@@ -196,7 +234,7 @@ public enum MoveContact {
         var z0: Double
         var z1: Double
         var center: V2
-        var swings: Bool
+        var source: ContactBody
     }
 
     private struct Pair {
@@ -242,7 +280,7 @@ public enum MoveContact {
                 let c = m.polygon ?? m.rect.corners
                 let ax = m.rect.axes
                 bodies.append(Body(corners: c, axes: m.polygon.map { MoveContact.unitNormals(of: $0) } ?? [ax.0, ax.1], z0: m.z0, z1: m.z1,
-                                   center: c.reduce(V2(0, 0), +) / Double(c.count), swings: m.swings))
+                                   center: c.reduce(V2(0, 0), +) / Double(c.count), source: m))
             }
             // Broad phase: everything within reach of the movement (the slide can leave the raw line).
             let reach = simd_length(raw) + self.tolerance + 1
@@ -252,7 +290,7 @@ public enum MoveContact {
                 lo -= V2(repeating: reach); hi += V2(repeating: reach)
                 for (oi, o) in obstacles.enumerated() where o.polygon.count >= 3 {
                     guard b.z0 < o.z1, o.z0 < b.z1 else { continue }
-                    if b.swings && o.swings { continue } // open doors of two pieces pass each other (the check still reports deep crossings)
+                    if MoveContact.passes(b.source, o) { continue }
                     guard lo.x <= o.hi.x, o.lo.x <= hi.x, lo.y <= o.hi.y, o.lo.y <= hi.y else { continue }
                     pairs.append(Pair(body: bi, obstacle: oi))
                 }

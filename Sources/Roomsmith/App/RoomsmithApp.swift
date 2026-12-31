@@ -8,6 +8,8 @@ struct RoomsmithApp: App {
     @State private var workspace = Workspace()
     @State private var materialEditor = MaterialEditorState()
 
+    init() { AppDefaults.registerTooltipDelay() }
+
     var body: some Scene {
         Window("Roomsmith", id: "main") {
             ContentView()
@@ -16,10 +18,13 @@ struct RoomsmithApp: App {
                 .environment(workspace.focused)
                 .environment(materialEditor)
                 .frame(minWidth: 1000, minHeight: 640)
-                .onAppear { delegate.workspace = workspace; AppLaunch.start(workspace) }
+                .onAppear { delegate.workspace = workspace; AppLaunch.start(workspace); SelfUpdate.shared.start(delegate) }
                 .onChange(of: workspace.sessionSnapshot) { _, state in workspace.persistSession(state) }
         }
-        .commands { RoomsmithCommands(workspace: workspace, materialEditor: materialEditor) }
+        .commands {
+            RoomsmithCommands(workspace: workspace, materialEditor: materialEditor)
+            UpdateCommands()
+        }
 
         Window("3D View", id: EditorLayoutKey.sceneWindowID) {
             SceneWindowView()
@@ -38,17 +43,22 @@ struct RoomsmithApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor var workspace: Workspace?
+    /// Runs once during the next quit, after the unsaved-changes questions; false keeps the app running (`SelfUpdate`).
+    @MainActor var beforeQuit: (() -> Bool)?
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     @MainActor
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let workspace else { return .terminateNow }
+        let step = beforeQuit
+        beforeQuit = nil
+        guard let workspace else { return step?() == false ? .terminateCancel : .terminateNow }
         // Active tab and split are taken before the questions: asking about a dirty tab brings it to the front, which
         // is not the user's choice. The files are read after them, so an untitled tab saved there stays in the session.
         let active = workspace.activeId, compare = workspace.compare
         // Every project with unsaved changes is asked about, one after the other.
         guard workspace.confirmDiscardAll() else { return .terminateCancel }
+        if let step, !step() { return .terminateCancel }
         AppDefaults.isTerminating = true
         workspace.persistSession(workspace.sessionSnapshot(active: active, compare: compare))
         workspace.discardAllAutosaves()

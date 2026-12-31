@@ -11,7 +11,7 @@ and 3D.</p>
 <p align="center">
   <a href="#requirements"><img src="https://img.shields.io/badge/macOS-26%2B-black?logo=apple" alt="macOS 26+"></a>
   <a href="docs/DEVELOPMENT.md"><img src="https://img.shields.io/badge/Swift%206-SwiftUI%20%2B%20RealityKit-orange?logo=swift" alt="Swift 6, SwiftUI, RealityKit"></a>
-  <a href="docs/MCP_API.md"><img src="https://img.shields.io/badge/MCP-122%20agent%20tools-6E56CF" alt="MCP: 122 agent tools"></a>
+  <a href="docs/MCP_API.md"><img src="https://img.shields.io/badge/MCP-124%20agent%20tools-6E56CF" alt="MCP: 124 agent tools"></a>
   <a href="docs/AGENT_PROMPTS.md"><img src="https://img.shields.io/badge/prompt%20kit-ready%20to%20paste-2E8B57" alt="Prompt kit"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"></a>
   <a href="#ai-assisted-development"><img src="https://img.shields.io/badge/built%20with-AI%20assistance-8A2BE2" alt="AI-assisted"></a>
@@ -35,7 +35,7 @@ write what you want in plain words:
 >
 > *"Make it an evening scene, switch the lamps on and render the living room from the door."*
 
-The AI works on **the same open project** as you, through **122 MCP tools**: it draws walls, cuts in doors and windows,
+The AI works on **the same open project** as you, through **124 MCP tools**: it draws walls, cuts in doors and windows,
 finds the rooms, lays floors, builds furniture from individual parts (legs, frames, drawers, handles, cushions), picks
 materials, adds lamps that really glow, sets the light and renders pictures to check its own work. Every change shows up live in
 the plan and in 3D, you can keep dragging things by hand at the same time, and **every AI change is exactly one undo step**.
@@ -70,10 +70,15 @@ Where to start:
 | [docs/AGENT_PROMPTS.md](docs/AGENT_PROMPTS.md) | Prompt kit: starter rules, 15 example prompts (furnish a room, "I want this product", piece from a photo, lamps, materials, evening mood, plan check, walk-through, export), the furniture recipe with worked examples |
 | [docs/skills/roomsmith-furniture/SKILL.md](docs/skills/roomsmith-furniture/SKILL.md) | The furniture recipe as a skill for your AI client |
 | [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) | Connecting Claude Code, the safe list-get-change workflow, things to know |
-| [docs/MCP_API.md](docs/MCP_API.md) | All 122 tools with parameters, results and error codes |
+| [docs/MCP_API.md](docs/MCP_API.md) | All 124 tools with parameters, results and error codes |
 
 Roomsmith itself never fetches web pages: for "I want this product" your AI client reads the page and the photos, and
 Roomsmith receives only the numbers it builds from.
+
+**Optional: combine it with other MCP servers.** Your AI client can use a second MCP server next to Roomsmith, for example
+one that looks up product data. It asks that server for the real size, price and link, then builds the piece in Roomsmith.
+Nothing of the kind is required or included; whether you may use a shop's data is up to that shop's terms. See
+[Other MCP servers next to Roomsmith](docs/AGENT_GUIDE.md#other-mcp-servers-next-to-roomsmith).
 
 ## In action
 
@@ -93,6 +98,12 @@ rendered live with RealityKit.
 </p>
 
 First person at eye height, at 1:1 scale, with collisions: past the kitchen and the dining table into the living room.
+
+<p align="center">
+  <img src="docs/images/first-person.png" alt="First-person view in the living room with the crosshair in the middle and the key hint bar at the bottom" width="720">
+</p>
+
+The crosshair picks the door or cabinet that E opens; the bar at the bottom shows the keys that work right now.
 
 ### Switch camera modes
 
@@ -144,6 +155,8 @@ Floor, walls and upholstery change in place: tiles, wood, wall colours, sofa fab
   chains are computed exactly and shown in m², cm or mm; nothing drifts through floating-point rounding.
 - **Walls, rooms and levels.** Draw walls with the wall tool; rooms are found from closed walls or drawn by hand, with
   their area. Several levels per project.
+- **Skirting boards and a building lock.** Put skirting boards around a whole room at once (doors are left out); furniture
+  docks at the front of the board. One lock protects walls, floors, boards, doors and windows while furniture stays movable.
 - **2D plan and 3D view side by side.** Plan and 3D view stacked or side by side, either one alone, or the 3D view
   detached into its own window, for example on a second display.
 - **Furniture seen from above.** In the plan every piece is drawn as its real top view with its name, not as a box.
@@ -164,6 +177,7 @@ Floor, walls and upholstery change in place: tiles, wood, wall colours, sofa fab
 - **3D ruler.** Pick the ruler and click two points on walls, floors or furniture in the 3D view to read the distance and
   its east, north and up parts. Tools that only work in the plan are greyed out in the 3D view.
 - **Walk mode.** Walk through the plan at eye level in 1:1, with collisions, doors you can open and close, and crouching.
+  A small crosshair shows what you aim at: E opens or closes exactly that door, window or cabinet.
   Body height, eye height, body radius, walking speeds and the field of view (standard or calibrated to your screen) are
   adjustable; an agent tool measures distances from the walker's view.
 
@@ -207,12 +221,14 @@ or the **Present** toolbar button):
 
 ### App
 
-- **AI agent API.** 122 MCP tools in 18 families let Claude Code (or any MCP client) read and change the open project:
+- **AI agent API.** 124 MCP tools in 18 families let Claude Code (or any MCP client) read and change the open project:
   walls, rooms, furniture, materials, light, camera, renders, reports, the library and the workspace. Every agent change
   is one undo step named "Agent: …"; [docs/PARITY.md](docs/PARITY.md) tracks that every feature is reachable by hand and
   by agent.
 - **Trackpad first.** Pinch to zoom around the pointer, two-finger pan and orbit, rotate gestures for the selection,
   smart zoom to frame, all with momentum.
+- **Keys at a glance.** A small bar shows the keys that work right now, in the plan and in 3D; one click folds it away.
+- **Updates.** Roomsmith tells you when a new version is out and installs it if you agree, from a button in the app or through your AI agent; the check can be switched off.
 - **Everything optional.** Sidebar, inspector, status bar, plan, 3D view and each overlay can be shown or hidden one by one.
 - **Open, readable file format.** A project is a folder `Name.roomsmith/` with a Markdown file `project.md` that people and
   AI models can read, plus `assets/` for models and textures and `backups/` for automatic backups.
@@ -300,6 +316,11 @@ and the presenter window are live-only and have no picture.
    Control-click → **Open** shows the same warning; instead open **System Settings → Privacy & Security**, scroll down and
    click **Open Anyway**. Alternatively, in Terminal: `xattr -dr com.apple.quarantine /Applications/Roomsmith.app`
 
+You download a release by hand only once: from 1.3.0 on, Roomsmith updates itself. A newer version is offered inside the
+app, with its changelog: **Install and Relaunch**, **Skip This Version** or **Later**. The **Update to …** button in the
+status bar and **Roomsmith → Check for Updates…** bring the question back at any time, and a connected AI agent can
+install the update when you ask it to. Nothing is downloaded or replaced without your choice.
+
 To uninstall, quit Roomsmith and move it to the Trash. Projects stay wherever you saved them; the shared furniture
 library is kept in Roomsmith's Application Support folder.
 
@@ -321,7 +342,8 @@ installing it. No Apple developer account is needed. Targets, scripts, signing a
 - **Furniture:** drag a piece from the library on the left into the plan or the 3D view, then move it with the mouse,
   the arrow keys or the gizmo. In 3D select a piece first, then drag it over the floor; it stops flush at walls and
   other furniture, and pulling on goes through (⌥ switches that off). Rugs and pieces marked "Allow overlap" in the
-  inspector may overlap anything. Type exact sizes and positions in the inspector.
+  inspector may overlap anything; "Allow overlap with doors" lets room doors swing over a piece and
+  counts it and its neighbours as closed (open doors, drawers or a folded-out bed are ignored). Type exact sizes and positions in the inspector.
 - **Views:** View → Plan, 3D or both (⌘1, ⌘2, ⌘3). The camera buttons above the 3D view switch between Orbit, Free,
   Top, Aerial and First person; in first person walk with W A S D, in Free fly with W A S D and Q E (down, up).
 - **Present:** View → Present… (⌥⌘P) opens the presenter panel.
@@ -378,8 +400,10 @@ numbers: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 Roomsmith works offline and has no telemetry. The agent connection is a Unix socket in your user folder, protected by a
 token, and only reachable by programs you start yourself. Photo analysis runs on your Mac. The only network use is the
-presenter's AirPlay video stream: while you present that way, the picture is served on your local network (macOS asks for
-Local Network access once), and nothing listens before you press Start.
+presenter's AirPlay video stream (while you present that way, the picture is served on your local network, macOS asks for
+Local Network access once, and nothing listens before you press Start) and the update check: at launch and about once a day
+Roomsmith asks GitHub for the latest release. The request names the app and its version; it carries no system language and
+no project data. Switch it off under **Settings → General**.
 
 ## Documentation
 

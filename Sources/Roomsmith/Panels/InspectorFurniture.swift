@@ -22,20 +22,28 @@ struct InspectorFurnitureView: View {
                         LabeledContent("Y") { len("Position y", inst.position.y, u) { v in move(inst) { $0.position.y = v } } }
                         LabeledContent("Z") { len("Height above floor", inst.position.z, u) { v in move(inst) { $0.position.z = v } } }
                         LabeledContent("Rotation") {
-                            AngleField(title: "Rotation", value: inst.rotationDeg) { v in
+                            AngleField(title: "Rotation", value: inst.rotationDeg, tip: "Turn in degrees, counter-clockwise seen from above") { v in
                                 model.perform("Rotate") { try $0.updateInstance(id) { $0.rotationDeg = v } }
                             }
                         }
                     }
                     .disabled(locked)
                     Toggle("Locked", isOn: Binding(get: { inst.locked }, set: { v in model.perform(v ? "Lock" : "Unlock") { try $0.setLocked([id], v) } }))
+                        .help(inst.locked ? "Locked: cannot be moved or edited. Switch off to unlock (⌘L)" : "Lock against moving and editing (⌘L)")
                     Toggle("Visible", isOn: Binding(get: { inst.visible }, set: { v in model.perform(v ? "Show" : "Hide") { try $0.setVisible([id], v) } }))
+                        .help(inst.visible ? "Shown in the plan and 3D view. Switch off to hide" : "Hidden. Switch on to show it again")
                     Toggle("Allow overlap", isOn: Binding(get: { inst.allowsOverlap }, set: { v in
                         model.perform(v ? "Allow Overlap" : "Forbid Overlap") { try $0.updateInstance(id) { $0.allowsOverlap = v } }
                     }))
                     .disabled(locked)
                     .help("Other furniture, walls and openings may overlap this furniture without a collision warning, and it never stops dragged furniture")
                     .accessibilityIdentifier("inspector.allowsOverlap")
+                    Toggle("Allow overlap with doors", isOn: Binding(get: { inst.allowsDoorOverlap }, set: { v in
+                        model.perform(v ? "Allow Door Overlap" : "Forbid Door Overlap") { try $0.updateInstance(id) { $0.allowsDoorOverlap = v } }
+                    }))
+                    .disabled(locked)
+                    .help("Room doors may swing over this furniture, and it and its neighbours count as closed: open doors, drawers or a folded-out bed cause no collision warning")
+                    .accessibilityIdentifier("inspector.allowsDoorOverlap")
                     if CollisionChecker.isFlatOnFloor(inst, definition: def) {
                         Text("Flat floor items never collide")
                             .font(.caption).foregroundStyle(.secondary)
@@ -66,6 +74,7 @@ struct InspectorFurnitureView: View {
                             Text("Base pose").tag(UUID?.none)
                             ForEach(def.states) { Text($0.name).tag(UUID?.some($0.id)) }
                         }
+                        .help("Pose of this piece, such as doors or drawers open")
                         .disabled(locked)
                     }
                 }
@@ -79,12 +88,13 @@ struct InspectorFurnitureView: View {
                                 ForEach(g.choices) { Text($0.name).tag(UUID?.some($0.id)) }
                             }
                             .disabled(locked)
+                            .help("\(g.name) of this piece only; the design stays unchanged")
                             .accessibilityIdentifier("inspector.option.\(g.name)")
                         }
                     }
                 }
                 Section {
-                    DisclosureGroup("Materials of parts", isExpanded: $materialsExpanded) {
+                    DisclosureGroup(isExpanded: $materialsExpanded) {
                         Group {
                             Menu("Apply to all components") {
                                 ForEach(p.materials) { m in
@@ -93,6 +103,7 @@ struct InspectorFurnitureView: View {
                                 Divider()
                                 Button("Reset to design") { model.perform("Reset Materials") { try $0.setMaterial([id], slot: .allComponents, materialId: nil) } }
                             }
+                            .help("Give every part of this piece the same material")
                             ForEach(def.components) { c in
                                 let base = c.materialId.flatMap { p.material($0)?.name }
                                 MaterialPicker(title: c.name, materials: p.materials, selection: inst.materialOverrides[c.id],
@@ -102,6 +113,8 @@ struct InspectorFurnitureView: View {
                             }
                         }
                         .disabled(locked)
+                    } label: {
+                        Text("Materials of parts").help("Show or hide the material choice for each part")
                     }
                     .accessibilityIdentifier("inspector.materialsOfParts")
                     if !inst.materialOverrides.isEmpty {
@@ -227,35 +240,45 @@ struct ProductEditorSheet: View {
             Form {
                 Section("Product") {
                     TextField("Name", text: $draft.name)
+                        .help("Name of the product")
                     TextField("Brand", text: $draft.manufacturer)
+                        .help("Manufacturer or brand")
                     TextField("Model", text: $draft.model)
+                        .help("Model name")
                     TextField("SKU / article number", text: $draft.articleNumber)
+                        .help("Article number used to order the product")
                     Picker("Status", selection: $draft.status) {
                         ForEach(PurchaseStatus.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                     }
+                    .help("Where this product is in your purchase plan")
                 }
                 Section("Price") {
                     HStack {
                         TextField("Price", text: $priceText).multilineTextAlignment(.trailing)
+                            .help("Price per piece with at most two decimals; leave empty if unknown")
                         TextField("Currency", text: $draft.currency).frame(width: 60)
+                            .help("3-letter currency code such as EUR")
                     }
                 }
                 Section("Dimensions") {
                     Toggle("Has dimensions", isOn: $hasDimensions)
+                        .help("Store the product's width, depth and height")
                         .onChange(of: hasDimensions) { _, on in
                             if on, widthText.isEmpty { setDimensionTexts(draft.dimensions ?? Size3(1000, 1000, 1000)) }
                         }
                     if hasDimensions {
-                        LabeledContent("Width") { PendingLengthField(title: "Product width", text: $widthText, unit: u, range: sizeLimit, emptyIsZero: false) }
-                        LabeledContent("Depth") { PendingLengthField(title: "Product depth", text: $depthText, unit: u, range: sizeLimit, emptyIsZero: false) }
-                        LabeledContent("Height") { PendingLengthField(title: "Product height", text: $heightText, unit: u, range: sizeLimit, emptyIsZero: false) }
+                        LabeledContent("Width") { PendingLengthField(title: "Product width", text: $widthText, unit: u, range: sizeLimit, emptyIsZero: false, tip: "Product width in \(u.rawValue)") }
+                        LabeledContent("Depth") { PendingLengthField(title: "Product depth", text: $depthText, unit: u, range: sizeLimit, emptyIsZero: false, tip: "Product depth in \(u.rawValue)") }
+                        LabeledContent("Height") { PendingLengthField(title: "Product height", text: $heightText, unit: u, range: sizeLimit, emptyIsZero: false, tip: "Product height in \(u.rawValue)") }
                     }
                 }
                 Section("Links") {
                     ForEach($draft.links) { $link in
                         HStack {
                             TextField("Title", text: $link.title).frame(maxWidth: 120)
+                                .help("Short name shown for the link")
                             TextField("https://…", text: $link.url)
+                                .help("Full web address, starting with http or https")
                             Image(systemName: link.url.isEmpty || link.isValid ? "checkmark.circle" : "exclamationmark.circle.fill")
                                 .foregroundStyle(link.url.isEmpty ? Color.secondary : (link.isValid ? Color.green : Color.red))
                                 .help(link.url.isEmpty || link.isValid ? "" : "Enter a full address, e.g. https://example.com/chair")
@@ -266,9 +289,11 @@ struct ProductEditorSheet: View {
                         }
                     }
                     Button { draft.links.append(ProductLink(title: "", url: "")) } label: { Label("Add link", systemImage: "plus") }
+                        .help("Add a web link, such as a shop page")
                 }
                 Section("Notes") {
                     TextEditor(text: $draft.notes).frame(minHeight: 60)
+                        .help("Free notes about the product")
                 }
             }
             .formStyle(.grouped)
@@ -285,6 +310,7 @@ struct ProductEditorSheet: View {
                 Button(existing ? "Save" : "Create and Link") { save() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!problems.isEmpty)
+                    .help(!problems.isEmpty ? "Fix the problems listed above first" : existing ? "Store the changes to this product" : "Create the product and link it to this furniture")
             }
             .padding(12)
         }

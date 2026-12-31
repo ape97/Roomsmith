@@ -26,7 +26,7 @@ Status: implemented; evidence per package in [STATUS.md](STATUS.md), limits unde
 - Opening details (style, handle, frame width, mullions, glass), material presets and procedural patterns (wave 3 still lists "tiling patterns", which means patterns on surfaces and is not covered by this).
 - Furniture library separate from projects, and furniture from photos (Vision, five templates).
 
-### Open before the first release
+### Extensions not started
 
 - Extensions: print layout with title block, USDZ export, RoomPlan scan import.
 

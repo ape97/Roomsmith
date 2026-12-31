@@ -144,6 +144,13 @@ public enum ReportTools {
         return r
     }
 
+    static func clearanceJSON(_ x: ClearanceFinding) -> JSONValue {
+        .object(["kind": .string(x.kind.rawValue), "levelId": J.id(x.levelId), "instanceId": J.id(x.instanceId),
+                 "otherId": J.id(x.otherId), "otherKind": .string(x.otherKind.rawValue),
+                 "distanceMm": J.mm(x.distanceMM), "limitMm": J.mm(x.limitMM), "overlaps": .bool(x.overlaps),
+                 "position": J.p2(x.position)])
+    }
+
     // MARK: Specs
 
     @MainActor
@@ -197,15 +204,64 @@ public enum ReportTools {
                         "count": .int(Int64(list.count)),
                         "rules": .object(["minWalkwayMm": .number(rules.minWalkwayMM), "doorApproachMm": .number(rules.doorApproachMM),
                                           "checkDoorSwing": .bool(rules.checkDoorSwing)]),
-                        "findings": .array(list.map { x in
-                            .object(["kind": .string(x.kind.rawValue), "levelId": J.id(x.levelId), "instanceId": J.id(x.instanceId),
-                                     "otherId": J.id(x.otherId), "otherKind": .string(x.otherKind.rawValue),
-                                     "distanceMm": J.mm(x.distanceMM), "limitMm": J.mm(x.limitMM), "overlaps": .bool(x.overlaps),
-                                     "position": J.p2(x.position)])
-                        }),
+                        "findings": .array(list.map(clearanceJSON)),
                     ])
                 }
             },
         ]
+    }
+}
+
+// MARK: - app.batch check
+
+/// Before/after comparison of the clearance and collision checks over all levels, for `app.batch`. A finding is
+/// identified by its level, kind, objects and whether they overlap: one that only changes its distance or depth is
+/// neither new nor resolved, a gap that turns into an overlap is.
+@MainActor
+enum BatchCheck {
+    static let names = ["clearances", "collisions"]
+
+    static func parse(_ a: Args) throws -> [String] {
+        let list = try a.stringList("check") ?? []
+        guard list.allSatisfy(names.contains) else { throw ToolError.invalid("check", "may contain clearances and collisions") }
+        return list
+    }
+
+    private struct Key: Hashable {
+        var level: UUID
+        var kind: String
+        var ids: Set<UUID>
+        var overlaps = false
+    }
+
+    private static func findings(_ check: String, _ p: Project) -> [(Key, JSONValue)] {
+        if check == "clearances" {
+            return ClearanceCheck.run(p).map {
+                (Key(level: $0.levelId, kind: $0.kind.rawValue, ids: [$0.instanceId, $0.otherId], overlaps: $0.overlaps),
+                 ReportTools.clearanceJSON($0))
+            }
+        }
+        return p.levels.flatMap { level in
+            CollisionChecker.check(p, levelId: level.id).map { i in
+                var o = SceneTools.collisionJSON(i, p).objectValue ?? [:]
+                o["levelId"] = J.id(level.id)
+                return (Key(level: level.id, kind: i.kind.rawValue, ids: Set([i.a, i.b].compactMap { $0 })), .object(o))
+            }
+        }
+    }
+
+    static func compare(_ checks: [String], before: Project, after: Project) -> JSONValue {
+        var out: [String: JSONValue] = [:]
+        for check in checks {
+            let old = findings(check, before), new = findings(check, after)
+            let oldKeys = Set(old.map(\.0)), newKeys = Set(new.map(\.0))
+            let added = new.filter { !oldKeys.contains($0.0) }.map(\.1)
+            let resolved = old.filter { !newKeys.contains($0.0) }.map(\.1)
+            out[check] = .object([
+                "newCount": .int(Int64(added.count)), "newFindings": .array(Array(added.prefix(ToolRegistry.maxListedChanges))),
+                "resolvedCount": .int(Int64(resolved.count)), "resolved": .array(Array(resolved.prefix(ToolRegistry.maxListedChanges))),
+            ])
+        }
+        return .object(out)
     }
 }

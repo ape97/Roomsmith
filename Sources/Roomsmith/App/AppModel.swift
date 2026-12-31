@@ -44,7 +44,22 @@ public enum EditorTool: String, CaseIterable, Identifiable, Sendable {
     /// Tooltip of the tool; says why it is greyed out when it is not available.
     public func help(in layout: ViewLayout, buildingLocked: Bool = false) -> String {
         if buildingLocked, changesBuilding { return "\(title) – the building is locked" }
-        return isAvailable(in: layout) ? title : "\(title) – available in the plan view"
+        return isAvailable(in: layout) ? "\(title): \(purpose)" : "\(title) – available in the plan view"
+    }
+
+    private var purpose: String {
+        switch self {
+        case .select: "select, move and edit objects"
+        case .hand: "only look, nothing can be changed by accident"
+        case .wall: "draw walls corner by corner"
+        case .room: "draw a room, or double-click inside walls to detect it"
+        case .door: "place a door in a wall"
+        case .window: "place a window in a wall"
+        case .opening: "place an opening in a wall"
+        case .dimension: "add a dimension line to the plan"
+        case .measure: "measure between two points, nothing is added"
+        case .calibrate: "set the scale of a background image"
+        }
     }
 
     /// The tools shown in the toolbar (calibrating the background scale starts from the inspector or the File menu).

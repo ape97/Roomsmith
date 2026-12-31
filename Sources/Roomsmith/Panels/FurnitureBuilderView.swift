@@ -75,7 +75,9 @@ struct FurnitureBuilderView: View {
         Form {
             Section("Furniture") {
                 TextField("Name", text: $def.name)
+                    .help("Name of the design")
                 TextField("Category", text: $def.category)
+                    .help("Category word; the catalog search also finds it")
                 LabeledContent("Overall size") {
                     Text("\(def.size.width) × \(def.size.depth) × \(def.size.height) mm").font(.callout.monospacedDigit())
                 }
@@ -88,9 +90,10 @@ struct FurnitureBuilderView: View {
                     ForEach(BuilderTemplate.allCases) { Text($0.title).tag($0) }
                 }
                 .onChange(of: template) { _, t in params.apply(defaultsOf: t); syncSizeTexts() }
-                sizeRow("Width (mm)", $widthText)
-                sizeRow("Depth (mm)", $depthText)
-                sizeRow("Height (mm)", $heightText)
+                .help("Starting shape; choosing one resets the size, Generate builds it")
+                sizeRow("Width (mm)", $widthText, tip: "Overall width in mm; press Generate to apply")
+                sizeRow("Depth (mm)", $depthText, tip: "Overall depth in mm; press Generate to apply")
+                sizeRow("Height (mm)", $heightText, tip: "Overall height in mm; press Generate to apply")
                 if parsedSize == nil {
                     Label("Enter width, depth and height as lengths in mm.", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption).foregroundStyle(.red)
@@ -102,17 +105,17 @@ struct FurnitureBuilderView: View {
                 }
                 switch template {
                 case .cabinet:
-                    stepRow("Shelves", $params.shelves, 0...40)
-                    stepRow("Doors", $params.doors, 0...8)
-                    intRow("Plinth (mm)", $params.plinth)
+                    stepRow("Shelves", $params.shelves, 0...40, tip: "Number of shelves, 0 to 40")
+                    stepRow("Doors", $params.doors, 0...8, tip: "Number of doors, 0 to 8")
+                    intRow("Plinth (mm)", $params.plinth, tip: "Height of the base under the cabinet in mm; 0 for none")
                 case .table:
-                    intRow("Leg inset (mm)", $params.legInset)
-                    intRow("Top thickness (mm)", $params.topThickness)
+                    intRow("Leg inset (mm)", $params.legInset, tip: "Distance of the legs from the table edge in mm")
+                    intRow("Top thickness (mm)", $params.topThickness, tip: "Thickness of the table top in mm")
                 case .shelf:
-                    stepRow("Boards", $params.boards, 1...60)
+                    stepRow("Boards", $params.boards, 1...60, tip: "Number of boards, 1 to 60")
                 case .sofa:
-                    intRow("Arm width (mm)", $params.armWidth)
-                    intRow("Seat height (mm)", $params.seatHeight)
+                    intRow("Arm width (mm)", $params.armWidth, tip: "Width of each armrest in mm")
+                    intRow("Seat height (mm)", $params.seatHeight, tip: "Seat height above the floor in mm")
                 case .box:
                     EmptyView()
                 }
@@ -120,9 +123,10 @@ struct FurnitureBuilderView: View {
                     Text("None").tag(UUID?.none)
                     ForEach(materials) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
+                .help("Material of the generated parts")
                 Button("Generate") { generate() }
                     .disabled(parsedSize == nil)
-                    .help("Replaces all components, states, animations and options with the template result")
+                    .help(parsedSize == nil ? "Enter a valid width, depth and height first" : "Replaces all components, states, animations and options with the template result")
                     .accessibilityIdentifier("builderGenerate")
             }
         }
@@ -130,16 +134,16 @@ struct FurnitureBuilderView: View {
     }
 
     /// Length row in millimetres (cm / m suffixes and sums are understood). Parts such as a plinth may be 0.
-    private func intRow(_ title: String, _ value: Binding<MM>, range: ClosedRange<MM> = 0 ... sizeLimit.upperBound) -> some View {
+    private func intRow(_ title: String, _ value: Binding<MM>, range: ClosedRange<MM> = 0 ... sizeLimit.upperBound, tip: String) -> some View {
         LabeledContent(title) {
-            LengthField(title: title, value: value.wrappedValue, unit: .mm, range: range, compact: true) { value.wrappedValue = $0; return true }
+            LengthField(title: title, value: value.wrappedValue, unit: .mm, range: range, compact: true, tip: tip) { value.wrappedValue = $0; return true }
                 .frame(width: 80)
         }
     }
 
-    private func sizeRow(_ title: String, _ text: Binding<String>) -> some View {
+    private func sizeRow(_ title: String, _ text: Binding<String>, tip: String) -> some View {
         LabeledContent(title) {
-            PendingLengthField(title: title, text: text, unit: .mm, range: sizeLimit, emptyIsZero: false).frame(width: 110)
+            PendingLengthField(title: title, text: text, unit: .mm, range: sizeLimit, emptyIsZero: false, tip: tip).frame(width: 110)
         }
     }
 
@@ -162,8 +166,9 @@ struct FurnitureBuilderView: View {
         heightText = LengthUnit.mm.format(params.height, withUnit: false)
     }
 
-    private func stepRow(_ title: String, _ value: Binding<Int>, _ range: ClosedRange<Int>) -> some View {
+    private func stepRow(_ title: String, _ value: Binding<Int>, _ range: ClosedRange<Int>, tip: String) -> some View {
         Stepper("\(title): \(value.wrappedValue)", value: value, in: range)
+            .help(tip)
     }
 
     // MARK: Centre: preview
@@ -178,6 +183,7 @@ struct FurnitureBuilderView: View {
                     ForEach(def.states) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
                 .frame(maxWidth: 260)
+                .help("Pose shown in the two previews")
                 Spacer()
             }
             .padding(8)
@@ -196,6 +202,7 @@ struct FurnitureBuilderView: View {
                 ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().padding(8)
+            .help("Edit the parts, the movable states or the choosable options")
             Divider()
             switch tab {
             case .components:
@@ -226,10 +233,12 @@ struct FurnitureBuilderView: View {
             Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
             Button("Save") { save(place: false) }
                 .disabled(validationError != nil || parsedSize == nil || saving).keyboardShortcut(.defaultAction)
+                .help(validationError ?? (parsedSize == nil ? "Enter a valid size first" : "Save the design as one undoable step"))
                 .accessibilityIdentifier("builderSave")
             if onSaved == nil {
                 Button("Save and Place") { save(place: true) }
                     .disabled(validationError != nil || parsedSize == nil || saving)
+                    .help(validationError ?? (parsedSize == nil ? "Enter a valid size first" : "Save the design and put one piece on the active level"))
                     .accessibilityIdentifier("builderSavePlace")
             }
             if draft != nil {

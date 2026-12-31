@@ -66,7 +66,9 @@ struct ReportsSheet: View {
                             ForEach(ReportFileFormat.allCases) { Text($0.title).tag($0) }
                         }
                         .labelsHidden().pickerStyle(.segmented).frame(width: 150)
+                        .help("File format of the \(kind.title.lowercased())")
                         Button("Save…") { save(kind) }
+                            .help("Write the \(kind.title.lowercased()) to a file")
                     }
                 }
             }

@@ -34,6 +34,12 @@ enum AppDefaults {
         return v
     }
 
+    /// Tooltips after 0.5 s instead of the system's 1.5 s. AppKit reads the value once, so this must run before the first
+    /// tooltip is set up. Only a fallback: a delay the user has set in the system wins.
+    static func registerTooltipDelay() {
+        UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 500])
+    }
+
     /// Set once the application is quitting, so closing windows during quit is not mistaken for the user closing them.
     @MainActor static var isTerminating = false
 }
@@ -43,6 +49,7 @@ enum ViewKey {
     static let showSidebar = "view.showSidebar"
     static let showInspector = "view.showInspector"
     static let showStatusBar = "view.showStatusBar"
+    static let keyHints = "view.keyHints"
     static let layout = "view.layout"
     static let sceneControls = "view.sceneControls"
     static let showCeilings = "view.showCeilings"

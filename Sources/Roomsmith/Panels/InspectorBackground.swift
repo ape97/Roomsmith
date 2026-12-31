@@ -18,9 +18,11 @@ struct InspectorBackgroundView: View {
                     Toggle("Visible", isOn: Binding(get: { b.visible }, set: { v in
                         model.perform(v ? "Show Background" : "Hide Background") { try $0.updateBackground(id) { $0.visible = v } }
                     }))
+                    .help(b.visible ? "Image is shown in the plan. Switch off to hide it" : "Image is hidden. Switch on to show it")
                     LabeledContent("Opacity") {
                         HStack {
                             Slider(value: $opacity, in: 0...1) { editing in if !editing { commitOpacity(b) } }
+                                .help("Opacity of the image in the plan, 0 to 100 %")
                             Text("\(Int((opacity * 100).rounded())) %").monospacedDigit().frame(width: 44, alignment: .trailing)
                         }
                     }
@@ -47,6 +49,7 @@ struct InspectorBackgroundView: View {
                 Section {
                     Button("Delete image", role: .destructive) { model.deleteObjects([id]) }
                         .controlSize(.small)
+                        .help("Remove this background image from the level")
                 }
             }
             .formStyle(.grouped)
@@ -76,7 +79,9 @@ struct InspectorBackgroundList: View {
                         Text(p.asset(b.assetId)?.originalName ?? "Background image").lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button("Edit") { model.selection = [b.id] }.controlSize(.small)
+                            .help("Select the image to change visibility, opacity and position")
                         Button("Calibrate…") { model.selection = [b.id]; model.tool = .calibrate }.controlSize(.small)
+                            .help("Set the scale: click two points of known distance on the image")
                     }
                 }
             }

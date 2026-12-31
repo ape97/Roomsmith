@@ -27,6 +27,7 @@ struct LibraryDetailView: View {
                     LibraryPicture(image: library.picture(for: e), side: 96)
                     VStack(alignment: .leading, spacing: 4) {
                         TextField("Name", text: $name).textFieldStyle(.roundedBorder)
+                            .help("Name in the library; applied with Save")
                         Text(dimensions(e.size)).font(.caption).foregroundStyle(.secondary)
                         Text(e.materialNames.isEmpty ? "No materials" : e.materialNames.joined(separator: ", "))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -35,15 +36,19 @@ struct LibraryDetailView: View {
                 Text("Description").font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $text).font(.body).frame(height: 64)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(.quaternary))
+                    .help("Your notes on this furniture; applied with Save")
                 TextField("Tags, separated by commas", text: $tags).textFieldStyle(.roundedBorder)
+                    .help("Words the catalog search also finds, separated by commas")
                 HStack {
                     Picker("Section", selection: $section) {
                         ForEach(LibrarySection.allCases) { Text($0.title).tag($0) }
                     }
+                    .help("Library section this entry is listed in")
                     Picker("Status", selection: $status) {
                         Text("None").tag(PurchaseStatus?.none)
                         ForEach(PurchaseStatus.allCases, id: \.self) { Text($0.rawValue.capitalized).tag(PurchaseStatus?.some($0)) }
                     }
+                    .help("Purchase status of this furniture")
                 }
                 if !e.photoAssetNames.isEmpty {
                     ScrollView(.horizontal) {
@@ -75,7 +80,8 @@ struct LibraryDetailView: View {
                     .accessibilityIdentifier("libraryEditDesign")
                 Button("Update from selection") { updateFurniture(e) }
                     .disabled(selectedPiece == nil)
-                    .help("Replace the stored furniture with the furniture selected in the project (one furniture item or group)")
+                    .help(selectedPiece == nil ? "Select exactly one furniture item or group in the project first"
+                                               : "Replace the stored furniture with the one selected in the project")
                 Button("Improve with new photo…") { improveFromPhoto(e) }
                     .disabled(e.spec == nil)
                     .help(e.spec == nil ? "Only furniture built from a template (for example from photos) can be improved this way"

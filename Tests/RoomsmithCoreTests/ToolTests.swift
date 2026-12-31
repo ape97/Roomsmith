@@ -84,13 +84,13 @@ private func boxDefinition(name: String = "Test box") -> JSONValue {
 
 @MainActor
 struct ToolRegistryTests {
-    @Test func exposesAll122ToolsInFamilies() async {
+    @Test func exposesAll124ToolsInFamilies() async {
         let rig = Rig()
         let names = rig.registry.descriptors.map(\.name)
-        #expect(names.count == 122)
-        #expect(Set(names).count == 122)
+        #expect(names.count == 124)
+        #expect(Set(names).count == 124)
         let expected: [String: [String]] = [
-            "app": ["get_capabilities", "get_active_project", "list_tools", "subscribe_changes", "batch"],
+            "app": ["get_capabilities", "get_active_project", "list_tools", "subscribe_changes", "batch", "check_update", "install_update"],
             "project": ["get_summary", "save", "get_scene_snapshot", "update_settings", "new", "open", "save_as"],
             "export": ["plan", "obj"],
             "report": ["rooms", "bom", "clearances"],
@@ -117,7 +117,7 @@ struct ToolRegistryTests {
         for (family, tools) in expected {
             for t in tools { #expect(names.contains("\(family).\(t)"), "missing \(family).\(t)") }
         }
-        #expect(expected.values.map(\.count).reduce(0, +) == 122)
+        #expect(expected.values.map(\.count).reduce(0, +) == 124)
     }
 
     @Test func descriptorsHaveSchemasAndReadOnlyFlags() async {
@@ -150,14 +150,25 @@ struct ToolRegistryTests {
         let rig = Rig()
         let result = await rig.ok(agentListToolsName)
         let decoded = try result.decode([ToolDescriptor].self)
-        #expect(decoded.count == 122)
+        #expect(decoded.count == 124)
         #expect(decoded.map(\.name) == rig.registry.descriptors.map(\.name))
+    }
+
+    @Test func listToolsWithNamesReturnsOnlyThoseWithSchema() async throws {
+        let rig = Rig()
+        let result = await rig.ok(agentListToolsName, ["names": ["scene.move_objects", "app.batch"]])
+        let decoded = try result.decode([ToolDescriptor].self)
+        #expect(Set(decoded.map(\.name)) == ["scene.move_objects", "app.batch"])
+        #expect(decoded.allSatisfy { $0.inputSchema["properties"] != nil })
+        let r = await rig.call(agentListToolsName, ["names": ["app.batch", "nope.nothing"]])
+        #expect(r.error?.code == AgentError.unknownTool)
+        #expect(r.error?.message.contains("'nope.nothing'") == true)
     }
 
     @Test func capabilitiesAndActiveProject() async {
         let rig = Rig()
         let caps = await rig.ok("app.get_capabilities")
-        #expect(caps["toolCount"]?.int64Value == 122)
+        #expect(caps["toolCount"]?.int64Value == 124)
         #expect(caps["writeEnabled"]?.boolValue == true)
         #expect(caps["appVersion"]?.stringValue == "test")
         let active = await rig.ok("app.get_active_project")
@@ -444,6 +455,60 @@ struct ToolBatchTests {
         #expect(rig.store.project.walls.isEmpty)
     }
 
+    @Test func batchCheckReportsNewAndResolvedFindingsAlsoOnDryRun() async {
+        let rig = Rig()
+        let defId = await rig.id("furniture.create_definition", boxDefinition())
+        let a = await rig.id("furniture.create_instance", ["definitionId": .string(defId), "position": xyz(1000, 1000)])
+        let b = await rig.id("furniture.create_instance", ["definitionId": .string(defId), "position": xyz(1500, 1000)])
+        let apart: [JSONValue] = [["tool": "scene.move_objects", "arguments": ["ids": [.string(b)], "delta": xy(5000, 0)]]]
+        let args: JSONValue = ["steps": .array(apart), "check": ["clearances", "collisions"]]
+        var dry = args.objectValue ?? [:]
+        dry["dryRun"] = true
+
+        for r in [await rig.ok("app.batch", .object(dry)), await rig.ok("app.batch", args)] {
+            for check in ["clearances", "collisions"] {
+                #expect(r["check"]?[check]?["newCount"]?.int64Value == 0, "\(check)")
+                #expect(r["check"]?[check]?["resolvedCount"]?.int64Value == 1, "\(check)")
+            }
+            #expect(r["check"]?["collisions"]?["resolved"]?.arrayValue?.first?["type"]?.stringValue == "furnitureOverlap")
+        }
+
+        // Back together: the same findings are new. One requested check, one answer.
+        let back = await rig.ok("app.batch", ["check": ["collisions"], "steps": [
+            ["tool": "scene.move_objects", "arguments": ["ids": [.string(b)], "delta": xy(-5000, 0)]],
+        ]])
+        #expect(back["check"]?["collisions"]?["newCount"]?.int64Value == 1)
+        #expect(back["check"]?["collisions"]?["newFindings"]?.arrayValue?.first?["a"]?["id"]?.stringValue != nil)
+        #expect(back["check"]?["clearances"] == nil)
+
+        // A finding that stays (here: only deeper) is neither new nor resolved.
+        let deeper = await rig.ok("app.batch", ["check": ["collisions"], "steps": [
+            ["tool": "scene.move_objects", "arguments": ["ids": [.string(a)], "delta": xy(100, 0)]],
+        ]])
+        #expect(deeper["check"]?["collisions"]?["newCount"]?.int64Value == 0)
+        #expect(deeper["check"]?["collisions"]?["resolvedCount"]?.int64Value == 0)
+
+        let plain = await rig.ok("app.batch", ["steps": .array(apart)])
+        #expect(plain["check"] == nil)
+        #expect(await rig.errorCode("app.batch", ["steps": .array(apart), "check": ["rooms"]]) == AgentError.invalidArgument)
+    }
+
+    @Test func batchCheckListsAGapThatTurnsIntoAnOverlap() async {
+        let rig = Rig()
+        let defId = await rig.id("furniture.create_definition", boxDefinition())
+        let a = await rig.id("furniture.create_instance", ["definitionId": .string(defId), "position": xyz(1000, 1000)])
+        let width = await rig.ok("scene.get_object", ["id": .string(a)])["size"]?["width"]?.int64Value ?? 0
+        let b = await rig.id("furniture.create_instance",
+                             ["definitionId": .string(defId), "position": xyz(1000 + Int(width) + 300, 1000)])
+        let r = await rig.ok("app.batch", ["check": ["clearances"], "steps": [
+            ["tool": "scene.move_objects", "arguments": ["ids": [.string(b)], "delta": xy(-400, 0)]],
+        ]])["check"]?["clearances"]
+        #expect(r?["newCount"]?.int64Value == 1)
+        #expect(r?["newFindings"]?.arrayValue?.first?["overlaps"]?.boolValue == true)
+        #expect(r?["resolvedCount"]?.int64Value == 1)
+        #expect(r?["resolved"]?.arrayValue?.first?["overlaps"]?.boolValue == false)
+    }
+
     @Test func batchHonoursExpectedObjectRevisionsOfSteps() async {
         let rig = Rig()
         let wall = await rig.id("geometry.create_wall", ["start": xy(0, 0), "end": xy(3000, 0)])
@@ -712,6 +777,19 @@ struct ToolFamilyTests {
         #expect(await rig.errorCode("furniture.activate_configuration", ["groupId": .string(gid), "configuration": "Nope"]) == AgentError.notFound)
     }
 
+    @Test func allowsDoorOverlapThroughTools() async throws {
+        let rig = Rig()
+        let created = await rig.ok("furniture.create_definition", boxDefinition())
+        let defId = try #require(created["id"]?.stringValue)
+        let id = await rig.id("furniture.create_instance", ["definitionId": .string(defId), "position": xyz(3000, 1000), "allowsDoorOverlap": true])
+        #expect(rig.store.project.instances.first?.allowsDoorOverlap == true)
+        let row = await rig.ok("scene.list_objects", ["kind": "furniture"])["items"]?.arrayValue?.first
+        #expect(row?["allowsDoorOverlap"] == .bool(true))
+        _ = await rig.ok("furniture.update_instance", ["id": .string(id), "allowsDoorOverlap": false])
+        #expect(rig.store.project.instances.first?.allowsDoorOverlap == false)
+        #expect(await rig.errorCode("furniture.update_instance", ["id": .string(id), "allowsDoorOverlap": "yes"]) == AgentError.invalidArgument)
+    }
+
     @Test func allowsOverlapThroughTools() async throws {
         let rig = Rig()
         let created = await rig.ok("furniture.create_definition", boxDefinition())
@@ -830,7 +908,7 @@ struct ToolSocketTests {
 
         let client = AgentSocketClient(socketPath: path, token: "secret-token", clientId: "socket-test")
         let tools = try await client.call(agentListToolsName)
-        #expect(try tools.decode([ToolDescriptor].self).count == 122)
+        #expect(try tools.decode([ToolDescriptor].self).count == 124)
 
         let created = try await client.call("geometry.create_wall", arguments: ["start": xy(0, 0), "end": xy(2500, 0)])
         #expect(created["committed"]?.boolValue == true)

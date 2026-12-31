@@ -15,6 +15,8 @@ public enum RoomsmithMCP {
         - Build windows and balcony or terrace doors openable, with real frames and handles as in the photos.
         - Ignore furniture in photos that the user says is not theirs.
         - Lengths are millimetres. List or get before you change, and prefer dryRun for big edits.
+        - A result with `updateAvailable` means a newer Roomsmith exists: tell the user once, show the changelog with \
+        app.check_update, and install with app.install_update only if they agree.
         """
 }
 

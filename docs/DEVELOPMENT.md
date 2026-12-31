@@ -35,7 +35,7 @@ All scripts can be started from any folder.
 
 | Script | What it does |
 |---|---|
-| `scripts/check.sh [--quick]` | The gate. Builds all targets, runs the tests, lints `Resources/Info.plist` and verifies that no forbidden files (`.private/`, `.build*`) are tracked. `--quick` only builds. Ends with `RESULT: GREEN` or `RESULT: RED`. |
+| `scripts/check.sh [--quick]` | The gate. Builds all targets, runs the tests (the three with a time limit alone at the end), lints `Resources/Info.plist` and verifies that no forbidden files (`.private/`, `.build*`) are tracked. `--quick` only builds. Ends with `RESULT: GREEN` or `RESULT: RED`. |
 | `scripts/bundle.sh [debug\|release]` | Builds `build/Roomsmith.app` (default `release`) with the helper in `Contents/Helpers/roomsmith-mcp`, ad-hoc signed and verified. |
 | `scripts/deploy.sh [--no-open]` | Bundles a release build, quits a running instance, installs to `/Applications/Roomsmith.app` and starts it. |
 | `scripts/status.sh` | Shows version, git state, whether the app runs, the agent socket and the installed copy. Changes nothing. |
@@ -96,8 +96,8 @@ Protocol types are in `Sources/RoomsmithCore/Agent/`, the transport in `Sources/
 
 ## Signing
 
-Bundles are ad-hoc signed (`codesign -s -`), so no developer account is needed. Gatekeeper will ask for confirmation the
-first time a downloaded build is opened (right-click, Open).
+Bundles are ad-hoc signed (`codesign -s -`), so no developer account is needed. Gatekeeper blocks the
+first launch of a downloaded build; allow it in System Settings, Privacy & Security, with **Open Anyway**.
 
 ## Releasing
 
@@ -108,6 +108,31 @@ first time a downloaded build is opened (right-click, Open).
    git tag -a v0.2.0 -m "Roomsmith 0.2.0" && git push origin main v0.2.0
    gh release create v0.2.0 build/Roomsmith-0.2.0.zip build/Roomsmith-0.2.0.zip.sha256 --title "Roomsmith 0.2.0" --notes "…"
    ```
+
+## Updates
+
+`App/SelfUpdate.swift` (questions, settings, quit path), `App/SelfUpdateInstaller.swift` (download, verify, swap) and
+`RoomsmithCore/Update/UpdateLogic.swift` (decisions). The app reads `releases/latest` of this repository at launch and about
+once a day; test mode, test processes, `CI` and the unbundled binary never do. A failed check is retried after 15 minutes.
+Every request sends the app name and version as `User-Agent` and a fixed `Accept-Language: en`, so the system languages
+stay on the Mac. Check for Updates always answers, also during a download or while an open sheet holds the question back.
+
+A release is installable in place when it is published (no draft, no prerelease) with tag `v<x.y.z>` and the asset
+`Roomsmith-<x.y.z>.zip` containing `Roomsmith.app` at its top level (`scripts/release.sh` builds exactly that). The release
+notes are shown in the update question as styled text (`App/ReleaseNotes.swift`: headings, lists, bold, code, https links). The checksum is the `digest` GitHub reports for the asset; the `.sha256` file is
+for people.
+
+Checked before the swap: HTTPS address of this repository's release, SHA-256, bundle identifier, version equal to the tag
+and newer than the running one, minimum macOS, and a valid code signature including the helper. Releases are ad-hoc signed,
+so there is no signing identity to compare: the trust rests on GitHub and HTTPS. A certificate-signed running app also
+demands that the new one satisfies its designated requirement. A copy in a build folder, on a disk image, translocated or
+without write access is not replaced; the release page is offered instead.
+
+The swap happens during a normal quit, after the unsaved-changes questions, so Cancel there cancels the install.
+
+Once a newer version is known and not skipped, the status bar shows a button for it. Agents use `app.check_update` and
+`app.install_update` (`RoomsmithCore/Agent/ToolsUpdate.swift`), which run the same install path; test runs have no updater
+bridge.
 
 ## Trackpad and mouse
 
@@ -146,7 +171,7 @@ Pinch, rotate and smart zoom are ignored while a mouse button is down (drag, han
 | Click / ⇧ click | Select / toggle selection | same | same | Nothing (no selection, no gizmo; a click captures the mouse) |
 | Hand tool (key H) or Space held | Look only: left drag moves the camera as "Drag on empty space" (⇧ as there); no click selection, no hover, no gizmo, no furniture drag, Delete does nothing; open hand cursor, closed hand while dragging. V or Esc returns to Select. Not in first person (there the click still captures the mouse) | same | same | same |
 | Drag a selected piece of furniture or group (selection of furniture and groups only) | Move over the floor, see below | same | same | not in first person |
-| Keys | | | W S forward / back along the view, A D sideways, E up, Q down, ⇧ faster (3x), ⌥ slower (0.3x) | W S or ↑ ↓ walk, A D sideways, ← → turn, C crouch, E opens the door or window in view, or switches the furniture piece in view with several states to its next state (undoable), ⇧ faster, ⌥ slower, Space held walks through walls and furniture (eye height 1600 mm) |
+| Keys | | | W S forward / back along the view, A D sideways, E up, Q down, ⇧ faster (3x), ⌥ slower (0.3x) | W S or ↑ ↓ walk, A D sideways, ← → turn, C crouch, E works only what is under the dot in the middle of the view, up to 2.2 m away: a door or window opens or closes, a furniture piece with several states switches to its next state (undoable); a ring around the dot shows that E works, ⇧ faster, ⌥ slower, Space held walks through walls and furniture (eye height 1600 mm) |
 
 **Free** is the fly camera: like first person the `target` of the stored camera is the eye (`CameraRig.eyeIsTarget`), but
 there is no collision, no floor and no eye-height snap. W A S D fly along the view direction (pitch included), Q E move
@@ -178,7 +203,7 @@ Fine move: pressing Space while a furniture drag runs (plan, free drag in 3D, X/
 rotation ring) moves the piece extremely slowly and without any snapping, contact stop or climbing onto furniture, like ⌥
 but with the pointer travel scaled to a tenth (`FineMotion`, `Sources/RoomsmithCore/Interaction/FineMove.swift`, tests
 `FineMoveTests`). Pressing or releasing Space mid-drag never makes the piece jump, not even from a snapped or stopped position
-(the travel is re-based on the offset shown last); the 3D HUD shows "(fine)", the plan shows a hint. A piece resting on furniture drops to the floor height while Space is held (resting is off, like with ⌥). In the plan every
+(the travel is re-based on the offset shown last); the 3D HUD shows "(fine)", the key hint bar lights Space up in both views. A piece resting on furniture drops to the floor height while Space is held (resting is off, like with ⌥). In the plan every
 move drag counts, not only furniture. Space before the press still means the temporary Hand tool, as above. The arrow keys nudge in 1 mm steps already (⇧ 10 mm, ⌘ 100 mm).
 
 Axis drags of furniture and groups (X and Y) also use the contact stop described next, but stay on their line: the piece
@@ -188,7 +213,7 @@ Moving furniture over the floor in 3D: press on a piece that is already selected
 an unselected piece or on empty space still drags the camera: click first, then drag). The cursor ray meets the plane
 of the piece's lower edge; rays nearly parallel to the floor (|dir.z| < 0.05) or pointing away keep the last valid
 position, the distance is clamped to 50 m. The piece stops flush at walls (below wall height, door and window openings
-only where the collision check reports them, door swings: a quarter disc around the hinge, `CollisionChecker.swingSector`) and at furniture that overlaps in height, slides along the
+only where the collision check reports them, door swings: a quarter disc around the hinge, none for a sliding door (`Opening.slides`), `CollisionChecker.swingSector`) and at furniture that overlaps in height, slides along the
 touched face, is pulled flush when it ends within the snap tolerance of a face (about 9 points on screen, 20 to 300 mm,
 at most the project's snap tolerance), and goes through an obstacle when pushed about 200 mm beyond the touching position
 (stateless: pulling back below that snaps again). Walls follow "Snap to walls", furniture "Snap to objects". ⌥ or snap
@@ -233,14 +258,16 @@ A piece in a moving state is checked as parts (`FurnitureResolver.collisionParts
 
 ## Panels and layout
 
-* Visibility is view state, stored with `@AppStorage(..., store: AppDefaults.store)` (keys in `ViewKey` and `EditorLayoutKey`): sidebar, inspector, status bar, layout (plan, 3D, both), arrangement, divider fraction, 3D window detached, 3D controls (`AppModel.showSceneControls`, persisted; View > Hide 3D Controls hides the floating camera and display bars, the HUD stays). The 3D display options (`showCeilings`, `showLamps`, `onlyActiveLevel`, `wallOpacity`) and the sidebar tab are `@Observable` `AppModel` properties persisted in `AppDefaults.store` (`ViewKey`; the old `scene.*` standard-defaults values are migrated once), so SceneView, the offscreen render and the agent view tools read the same state; the plan editor takes viewport requests from `AppModel.planViewRequest` and reports its viewport to `AppModel.planViewport`; `AppViewBridge` (`Agent/`) implements the core's `AgentViewBridge` for `view.*`, `camera.preset` and `render.scene_image`. Under `ROOMSMITH_TEST_MODE` `AppDefaults.store` is a separate suite cleared at launch, so checks never touch the real settings.
-* View menu (`ViewLayoutCommands`): Sidebar Control-Command-S, Inspector Option-Command-I, Status Bar Command-/, plan and 3D toggles (the last visible pane cannot be hidden), layouts Command-1/2/3, arrangement, separate 3D window Option-Command-3, Present Option-Command-P (a sheet of the main window, so it works with the toolbar item removed or the toolbar hidden), Agents Option-Command-A. Entries that do not apply are disabled. System items Show/Hide Toolbar and Customize Toolbar… come from `.toolbar(id:)`; arrangement, detach and agents are hidden by default there (they are in the menu).
+* Visibility is view state, stored with `@AppStorage(..., store: AppDefaults.store)` (keys in `ViewKey` and `EditorLayoutKey`): sidebar, inspector, status bar, layout (plan, 3D, both), arrangement, divider fraction, 3D window detached, key hints, 3D controls (`AppModel.showSceneControls`, persisted; View > Hide 3D Controls hides the floating camera and display bars, the HUD and the key hints stay). The 3D display options (`showCeilings`, `showLamps`, `onlyActiveLevel`, `wallOpacity`) and the sidebar tab are `@Observable` `AppModel` properties persisted in `AppDefaults.store` (`ViewKey`; the old `scene.*` standard-defaults values are migrated once), so SceneView, the offscreen render and the agent view tools read the same state; the plan editor takes viewport requests from `AppModel.planViewRequest` and reports its viewport to `AppModel.planViewport`; `AppViewBridge` (`Agent/`) implements the core's `AgentViewBridge` for `view.*`, `camera.preset` and `render.scene_image`. Under `ROOMSMITH_TEST_MODE` `AppDefaults.store` is a separate suite cleared at launch, so checks never touch the real settings.
+* View menu (`ViewLayoutCommands`): Sidebar Control-Command-S, Inspector Option-Command-I, Status Bar Command-/, Key Hints Option-Command-/, plan and 3D toggles (the last visible pane cannot be hidden), layouts Command-1/2/3, arrangement, separate 3D window Option-Command-3, Present Option-Command-P (a sheet of the main window, so it works with the toolbar item removed or the toolbar hidden), Agents Option-Command-A. Entries that do not apply are disabled. System items Show/Hide Toolbar and Customize Toolbar… come from `.toolbar(id:)`; arrangement, detach and agents are hidden by default there (they are in the menu).
+* Key hint bar (bottom centre of the plan and the 3D view): `KeyHint.scene` and `KeyHint.plan` (`App/KeyHints.swift`) are pure functions from a context to the list of keys, `KeyHintBar` draws them. A new or changed key needs its hint there; never list a key that does nothing in that state (keys only the focused plan receives are left out while another view has the keyboard focus). `SceneRenderer.publishKeyHints` (every tick) and `PlanNSView.scheduleKeyHints` (after drawing) write to `KeyHintModel`, which publishes only on change, and only the bar views observe it. The bar is an `.overlay` in which only its collapse button takes clicks (it folds the bar to a keyboard symbol, same setting as View > Key Hints); everything else passes through to the canvas. If it is too wide it wraps to at most three rows, then drops the least important hints. Readouts (eye height, speed, field of view, typed wall length) sit in the same bar.
+* Tooltips: every control gets `.help` with what it does and its shortcut. Never put `.help` on a container of controls: the outer text replaces those of the children (a toolbar segment did this to all tools; a segmented `Picker` also has one text only). `AppDefaults.registerTooltipDelay()` registers `NSInitialToolTipDelay` 500 ms (the system waited 1.5 s when measured); it must run before the first tooltip, later it has no effect. `TooltipTests` asks AppKit for the text at a point through a private selector, in tests only; it needs a titled window, which macOS may move onto the screen, so it runs only with `ROOMSMITH_WINDOW_TESTS=1` (run it alone, when nobody uses the Mac).
 * Toolbar: icons with `.help`, one principal item (tool segment; Select and Hand come first, the Hand tool is view-only). Do not put pickers or menus into the split view detail column (HSplitView inside NavigationSplitView with `.inspector` crashes, minimum widths grow); bars over the canvas are `.overlay`s. No overflow at 1000 pt with the default items (checked).
 * Divider (`EditorSplit`): `@GestureState` drag, fraction written on end, double-click resets to 50 %.
 * Detached 3D window: remembered with `detached` and an AppKit frame autosave (not under test mode); `restorationBehavior(.disabled)` plus `defaultLaunchBehavior(.suppressed)`, `ContentView` reopens it at launch. Closing windows while quitting does not clear `detached` (`AppDefaults.isTerminating`).
 * Glass: `glassPanel(in:interactive:)` and `GlassGroup` (`App/Glass.swift`) use `glassEffect` on macOS 26 with a material fallback.
 * Export: File > Export has plan, OBJ, 3D view as image (1920x1080 or 3840x2160) and Reports… (`ReportsSheet`: room report, bill of materials, clearance check as CSV or Markdown). `ExportActions.destination` shows the save panel; under test mode every export (plan PDF/SVG/PNG, OBJ, 3D image, reports) skips the dialog, uses the default options and writes to `ROOMSMITH_EXPORT_DIR` (file name sanitized). File > Import Background Image… stores the image (scale 1 mm per pixel) and switches to the Calibrate tool.
-* Check hooks (test mode only, `App/TestHooks.swift`): `ROOMSMITH_HIDE`, `ROOMSMITH_LIBRARY_COLLAPSE`, `ROOMSMITH_SNAPSHOT_SHEET=photo|preview`, `ROOMSMITH_SIDEBAR_TAB=levels|objects|catalog`, `ROOMSMITH_APPEARANCE`, `ROOMSMITH_WINDOW_SIZE`, `ROOMSMITH_SHOW_PRESENTER`, `ROOMSMITH_SNAPSHOT_PANE=inspector,agent,presenter` (with `ROOMSMITH_SNAPSHOT`: also draws those panels offscreen as `<path>-pane-<name>.png`), `ROOMSMITH_SNAPSHOT=<path>` with `ROOMSMITH_SNAPSHOT_AFTER=<seconds>` (the app writes its own windows as PNG and quits; no screen-recording permission needed; the selected toolbar segment is drawn as a plain pill). Together with `ROOMSMITH_SNAPSHOT`, `ROOMSMITH_SNAPSHOT_SETTINGS=general|appearance|walk` also draws the Settings view on that tab offscreen (`<path>-settings-<tab>.png`) `ROOMSMITH_SNAPSHOT_SHEET=photo` draws the empty "Furniture from photos" sheet (`<path>-sheet-photo.png`) and `ROOMSMITH_SNAPSHOT_SHEET=preview` the library preview sheet of the first My Furniture entry (`<path>-sheet-preview.png`, 3D area empty offscreen); both are verified only through these pictures, not by clicking. `ROOMSMITH_SELECT=first|<name>` selects the first object of the active level (furniture preferred) or the first one whose title contains the name, so the inspector shows in a picture; the offscreen pictures of the sheet and Settings have no inspector.
+* Check hooks (test mode only, `App/TestHooks.swift`): `ROOMSMITH_TOOL=<EditorTool>` and `ROOMSMITH_SCENE_MODE=orbit|free|top|aerial|firstPerson` (switch shortly after launch, for pictures of the key hints), `ROOMSMITH_HIDE`, `ROOMSMITH_LIBRARY_COLLAPSE`, `ROOMSMITH_SNAPSHOT_SHEET=photo|preview`, `ROOMSMITH_SIDEBAR_TAB=levels|objects|catalog`, `ROOMSMITH_APPEARANCE`, `ROOMSMITH_WINDOW_SIZE`, `ROOMSMITH_SHOW_PRESENTER`, `ROOMSMITH_SNAPSHOT_PANE=inspector,agent,presenter` (with `ROOMSMITH_SNAPSHOT`: also draws those panels offscreen as `<path>-pane-<name>.png`), `ROOMSMITH_SNAPSHOT=<path>` with `ROOMSMITH_SNAPSHOT_AFTER=<seconds>` (the app writes its own windows as PNG and quits; no screen-recording permission needed; the selected toolbar segment is drawn as a plain pill). Together with `ROOMSMITH_SNAPSHOT`, `ROOMSMITH_SNAPSHOT_SETTINGS=general|appearance|walk` also draws the Settings view on that tab offscreen (`<path>-settings-<tab>.png`) `ROOMSMITH_SNAPSHOT_SHEET=photo` draws the empty "Furniture from photos" sheet (`<path>-sheet-photo.png`) and `ROOMSMITH_SNAPSHOT_SHEET=preview` the library preview sheet of the first My Furniture entry (`<path>-sheet-preview.png`, 3D area empty offscreen); both are verified only through these pictures, not by clicking. `ROOMSMITH_SELECT=first|<name>` selects the first object of the active level (furniture preferred) or the first one whose title contains the name, so the inspector shows in a picture; the offscreen pictures of the sheet and Settings have no inspector.
 
 ## Screenshots and GIFs
 
@@ -261,7 +288,7 @@ The pictures in `docs/images` come from the demo project (`scripts/make-demo.py`
   `--only name,...` renders a subset, `--keep` keeps the work folder.
 - Plan: File > Export > Plan as PDF or SVG (or the agent tool `export.plan`), converted to PNG.
 - Window pictures: `scripts/make-windows.sh <Roomsmith.app> <refined project> <second project> <out-dir>` writes
-  `app-light`, `app-dark`, `library`, `workspace`, `settings-walk` and `photo-sheet`. Each one is a hidden test-mode
+  `app-light`, `app-dark`, `first-person`, `library`, `workspace`, `settings-walk` and `photo-sheet`. Each one is a hidden test-mode
   launch (`open -g -j -n`, so no window comes to the front) with `ROOMSMITH_SNAPSHOT` and the hooks listed under Check
   hooks. Open the refined project that `make-media.py --keep` saved. The offscreen window picture draws neither the
   inspector pane nor the presenter sheet, so those two have no picture. The catalog thumbnails stay empty offscreen

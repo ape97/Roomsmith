@@ -140,6 +140,14 @@ public enum FurnitureResolver {
         }
     }
 
+    /// The outline of the piece without its state pose (doors and drawers closed). Stands for the whole piece in a pair
+    /// where one side has `allowsDoorOverlap`.
+    static func closedOutline(of inst: FurnitureInstance, definition def: FurnitureDefinition) -> [V2] {
+        var closed = inst
+        closed.stateId = nil
+        return collisionOutline(of: closed, definition: def)
+    }
+
     /// Number of corners of the polygon that stands for a round footprint (inscribed, so a circle never reaches further
     /// than the real one).
     static let roundSegments = 48

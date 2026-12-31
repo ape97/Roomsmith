@@ -29,6 +29,7 @@ struct SidebarLevelsView: View {
                             Text("\(unit.format(level.elevation)) – \(unit.format(level.elevation + level.height))")
                                 .font(.caption).foregroundStyle(Color(nsColor: .secondaryLabelColor))
                         }
+                        .help("Click to work on this level")
                         Spacer()
                     }
                     .tag(level.id)
@@ -77,20 +78,22 @@ private struct LevelEditor: View {
         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
             GridRow {
                 Text("Name").foregroundStyle(.secondary)
-                NameField(title: "Level name", value: level.name) { v in
+                NameField(title: "Level name", value: level.name, tip: "Name of this level; Return applies") { v in
                     model.perform("Rename Level") { try $0.updateLevel(level.id, name: v) }
                 }
             }
             GridRow {
                 Text("Elevation").foregroundStyle(.secondary)
-                LengthField(title: "Level elevation", value: level.elevation, unit: unit) { v in
+                LengthField(title: "Level elevation", value: level.elevation, unit: unit,
+                            tip: model.buildingLocked ? "Unlock the building to change the elevation" : "Height of this floor above zero, in \(unit.rawValue)") { v in
                     model.perform("Set Level Elevation") { try $0.updateLevel(level.id, elevation: v) }
                 }
                 .disabled(model.buildingLocked)
             }
             GridRow {
                 Text("Height").foregroundStyle(.secondary)
-                LengthField(title: "Level height", value: level.height, unit: unit, range: sizeLimit) { v in
+                LengthField(title: "Level height", value: level.height, unit: unit, range: sizeLimit,
+                            tip: model.buildingLocked ? "Unlock the building to change the height" : "Storey height in \(unit.rawValue)") { v in
                     model.perform("Set Level Height") { try $0.updateLevel(level.id, height: v) }
                 }
                 .disabled(model.buildingLocked)

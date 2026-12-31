@@ -303,7 +303,7 @@ struct FurnitureOptionsCommandTests {
             try p.setOptions([lab.first], select: [lab.doorId: lab.glassChoice, lab.colourId: lab.whiteChoice])
         }
         let text = RoomsmithMarkdown.encode(lab.project)
-        #expect(text.contains("schema: \(Project.currentSchemaVersion)") && Project.currentSchemaVersion == 5)
+        #expect(text.contains("schema: \(Project.currentSchemaVersion)") && Project.currentSchemaVersion == 6)
         #expect(text.contains("Options") && text.contains("| options |"))
         let (q, warnings) = try RoomsmithMarkdown.decode(text)
         #expect(warnings.isEmpty, "\(warnings)")

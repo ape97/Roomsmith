@@ -501,15 +501,19 @@ public enum Meshes {
 
     // MARK: door leaf
 
-    /// Placement of a separate, swinging door leaf. `hinge` is the pivot in world mm (centre line of the wall, at the
+    /// Placement of a separate, movable door leaf. `hinge` is the pivot in world mm (centre line of the wall, at the
     /// leaf edge next to the hinge jamb, z = `baseZ`); the leaf mesh is built around the origin with its local +x along
     /// the closed leaf direction, so a rotation about Z by `closedYawDeg` shows it closed and by `openYawDeg` open
-    /// (90 degrees to the swing side, honouring `flipped` and `inward`).
+    /// (90 degrees to the swing side, honouring `flipped` and `inward`). The leaf of a sliding door is its moving panel: it
+    /// keeps its yaw and moves by `slide` instead.
     public struct DoorLeafPlacement: Sendable, Equatable {
         public var hinge: SIMD3<Double>
         public var closedYawDeg: Double
         public var openYawDeg: Double
+        /// Clear width inside the frame.
         public var leafWidth: Double
+        /// World movement (mm) of `hinge` from closed to open; zero for doors that turn.
+        public var slide = SIMD3<Double>.zero
     }
 
     /// Frame thickness (jamb / head) of an opening in mm, as used by `openingFrame`.
@@ -528,11 +532,32 @@ public enum Meshes {
         let closedYaw = atan2(closed.y, closed.x) * 180 / .pi
         let cross = closed.x * openDir.y - closed.y * openDir.x
         let p = wall.start.v + ax.dir * sH
+        let width = cut.s1 - cut.s0 - 2 * ft
+        let slide = o.slides ? -closed * (width - OpeningDetail.slidingPanelWidth(width)) : V2.zero
         return DoorLeafPlacement(hinge: V3(p.x, p.y, Double(baseZ)), closedYawDeg: closedYaw,
-                                 openYawDeg: o.style == .sliding ? closedYaw : closedYaw + (cross >= 0 ? 90 : -90), leafWidth: cut.s1 - cut.s0 - 2 * ft)
+                                 openYawDeg: o.slides ? closedYaw : closedYaw + (cross >= 0 ? 90 : -90), leafWidth: width,
+                                 slide: V3(slide.x, slide.y, 0))
     }
 
-    /// The door leaf alone, in hinge-local coordinates (see `DoorLeafPlacement`). Empty for non-doors.
+    /// Clear width of the way through an open door inside its frame: a sliding door only frees the part its moving panel leaves.
+    public static func clearWidth(of o: Opening) -> Double {
+        let w = Double(o.width) - (o.kind == .door ? 2 * frameThickness(for: o) : 0)
+        return o.slides ? w - OpeningDetail.slidingPanelWidth(w) : w
+    }
+
+    /// Plan symbol of a sliding door between the ends `a0` and `a1` of its opening on the wall axis: the two closed panels
+    /// as parallel lines on their tracks, overlapping in the middle.
+    public static func slidingPlanLines(_ o: Opening, a0: SIMD2<Double>, a1: SIMD2<Double>, thickness: Double) -> [(SIMD2<Double>, SIMD2<Double>)] {
+        let from = o.flipped ? a1 : a0, to = o.flipped ? a0 : a1
+        let length = simd_distance(from, to)
+        guard length > 0 else { return [] }
+        let dir = (to - from) / length, off = V2(-dir.y, dir.x) * (thickness / 6)
+        let ft = min(frameThickness(for: o), length / 3), w = length - 2 * ft, pw = OpeningDetail.slidingPanelWidth(w)
+        let start = from + dir * ft
+        return [(start - off, start + dir * pw - off), (start + dir * (w - pw) + off, start + dir * w + off)]
+    }
+
+    /// The movable door leaf alone, in hinge-local coordinates (see `DoorLeafPlacement`). Empty for non-doors.
     public static func doorLeaf(_ o: Opening, wall: Wall, baseZ: MM) -> MeshData {
         let ax = Geo.axis(wall.start, wall.end)
         guard o.kind == .door, ax.length > 0, let cut = cuts(of: wall, openings: [o], length: ax.length).first,
@@ -541,7 +566,7 @@ public enum Meshes {
         let w = pl.leafWidth, z0 = cut.z0, z1 = cut.z1 - ft
         guard w > 0, z1 > z0 else { return MeshData() }
         var m = MeshData()
-        OpeningDetail.addDoorLeaf(&m, o, local: .identity, width: w, z0: z0, z1: z1, swing: leafSwing(o))
+        OpeningDetail.addDoorLeaf(&m, o, local: .identity, width: w, z0: z0, z1: z1, swing: leafSwing(o), sliding: .moving)
         return m.regrouped()
     }
 
@@ -550,7 +575,8 @@ public enum Meshes {
 
     // MARK: opening frames
 
-    /// Simple frame: door = jambs + head + closed leaf plate; window = frame + glass pane (role .glass).
+    /// Simple frame: door = jambs + head + closed leaf plate (a sliding door keeps its tracks and its standing panel even
+    /// without the leaf); window = frame + glass pane (role .glass).
     /// A plain `.opening` has no frame and returns an empty mesh.
     public static func openingFrame(_ o: Opening, wall: Wall, baseZ: MM, includeLeaf: Bool = true, includeSashes: Bool = true) -> MeshData {
         guard o.kind != .opening else { return MeshData() }
@@ -579,11 +605,12 @@ public enum Meshes {
             box(s0, s0 + ft, -d, d, z0, z1 - ft, .openingFrame)
             box(s1 - ft, s1, -d, d, z0, z1 - ft, .openingFrame)
             box(s0, s1, -d, d, z1 - ft, z1, .openingFrame)
-            if includeLeaf {
+            if includeLeaf || o.slides {
                 let closed = o.flipped ? -dir3 : dir3
                 let sH = o.flipped ? s1 - ft : s0 + ft
                 let l = OpeningDetail.Local(o: origin + dir3 * sH, x: closed, y: V3(-closed.y, closed.x, 0), z: up)
-                OpeningDetail.addDoorLeaf(&m, o, local: l, width: s1 - s0 - 2 * ft, z0: z0, z1: z1 - ft, swing: leafSwing(o))
+                OpeningDetail.addDoorLeaf(&m, o, local: l, width: s1 - s0 - 2 * ft, z0: z0, z1: z1 - ft, swing: leafSwing(o),
+                                          sliding: includeLeaf ? .all : .standing)
             }
         case .window:
             let l = OpeningDetail.Local(o: origin, x: dir3, y: n3, z: up)

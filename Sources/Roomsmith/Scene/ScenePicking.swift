@@ -47,26 +47,17 @@ final class PickIndex {
 
     /// Ray against an axis-aligned box. Returns the entry distance (0 when starting inside).
     static func slab(_ o: D3, _ d: D3, lo: D3, hi: D3) -> Double? {
-        var tmin = -Double.infinity, tmax = Double.infinity
-        for a in 0..<3 {
-            if abs(d[a]) < 1e-12 {
-                if o[a] < lo[a] || o[a] > hi[a] { return nil }
-            } else {
-                var t1 = (lo[a] - o[a]) / d[a], t2 = (hi[a] - o[a]) / d[a]
-                if t1 > t2 { swap(&t1, &t2) }
-                tmin = max(tmin, t1); tmax = min(tmax, t2)
-                if tmin > tmax { return nil }
-            }
-        }
-        guard tmax >= 0 else { return nil }
-        return max(tmin, 0)
+        WalkAim.rayBox(o, d, lo: lo, hi: hi)
     }
 
     struct Hit { var id: UUID; var t: Double; var levelId: UUID }
 
     /// Nearest object under the ray. `levelShown` filters hidden levels, `instanceShown` hidden pieces (lamps while off).
+    /// With `poses` (walk mode) an open door or window is hit where its leaf stands; the ray passes through the free
+    /// opening, and `doorway` reports it.
     func pick(origin: D3, dir: D3, project: Project, levelShown: (UUID) -> Bool,
-              instanceShown: (FurnitureInstance) -> Bool = { _ in true }, includeFloors: Bool = true) -> Hit? {
+              instanceShown: (FurnitureInstance) -> Bool = { _ in true }, includeFloors: Bool = true,
+              poses: OpeningMotion? = nil, doorway: (Hit) -> Void = { _ in }) -> Hit? {
         var best: Hit?
         func offer(_ id: UUID, _ t: Double, _ level: UUID) {
             if best == nil || t < best!.t { best = Hit(id: id, t: t, levelId: level) }
@@ -91,6 +82,13 @@ final class PickIndex {
             let ax = Geo.axis(w.start, w.end)
             guard ax.length > 0 else { continue }
             let elev = Double(level.elevation)
+            if let poses, !poses.isEmpty {
+                for o in openingsByWall[w.id] ?? [] where poses.entries[o.id] != nil {
+                    let pose = poses.pose(o.id)
+                    if let t = WalkAim.leafDistance(origin: origin, dir: dir, opening: o, wall: w, baseZ: level.elevation,
+                                                    mode: pose.mode, progress: pose.progress) { offer(o.id, t, w.levelId) }
+                }
+            }
             let rel = D3(origin.x - Double(w.start.x), origin.y - Double(w.start.y), origin.z - elev)
             let lo = D3(rel.x * ax.dir.x + rel.y * ax.dir.y, rel.x * ax.normal.x + rel.y * ax.normal.y, rel.z)
             let ld = D3(dir.x * ax.dir.x + dir.y * ax.dir.y, dir.x * ax.normal.x + dir.y * ax.normal.y, dir.z)
@@ -102,7 +100,12 @@ final class PickIndex {
                 let s0 = Double(o.offset) - Double(o.width) / 2, s1 = Double(o.offset) + Double(o.width) / 2
                 let z0 = Double(o.sill), z1 = Double(o.sill + o.height)
                 guard p.x >= s0, p.x <= s1, p.z >= z0, p.z <= z1 else { continue }
-                if o.kind == .opening { passes = true } else { offer(o.id, t, w.levelId); passes = true }
+                passes = true
+                if o.kind == .opening { continue }
+                if poses?.entries[o.id] != nil {
+                    // t = 0: the eye stands in the opening, which is then not aimed at, whatever the direction.
+                    if t > 0 { doorway(Hit(id: o.id, t: t, levelId: w.levelId)) }
+                } else { offer(o.id, t, w.levelId) }
             }
             if !passes { offer(w.id, t, w.levelId) }
         }
@@ -130,6 +133,26 @@ final class PickIndex {
             }
         }
         return best
+    }
+
+    /// Pieces whose closed body (nominal size, without swung doors) the ray enters from outside before `hit`, with the hit
+    /// point inside that body or just behind it: the hit is their inside, their contents or the wall seen through an open
+    /// back. `t` is the entry into the body. Used in walk mode, so an open cabinet is aimed at by looking into it.
+    func bodies(around hit: Hit, origin: D3, dir: D3, project: Project) -> [Hit] {
+        let behind = 50.0
+        let o = SIMD4(origin.x, origin.y, origin.z, 1), d = SIMD4(dir.x, dir.y, dir.z, 0)
+        return project.instances.compactMap { inst in
+            guard inst.visible, inst.levelId == hit.levelId, let def = project.definition(inst.definitionId) else { return nil }
+            let m = FurnitureResolver.instanceMatrix(inst, definition: def, levelElevation: project.level(inst.levelId)?.elevation ?? 0)
+            guard abs(m.determinant) > 1e-12 else { return nil }
+            let inv = m.inverse, lo4 = inv * o, ld4 = inv * d
+            let lo = D3(lo4.x, lo4.y, lo4.z), ld = D3(ld4.x, ld4.y, ld4.z)
+            let half = D3(Double(def.size.width) / 2, Double(def.size.depth) / 2, 0), top = D3(half.x, half.y, Double(def.size.height))
+            guard let t = Self.slab(lo, ld, lo: -half, hi: top), t > 0, t <= hit.t else { return nil }
+            let p = lo + ld * hit.t
+            guard abs(p.x) <= half.x + behind, abs(p.y) <= half.y + behind, p.z >= -behind, p.z <= top.z + behind else { return nil }
+            return Hit(id: inst.id, t: t, levelId: inst.levelId)
+        }
     }
 
     static func contains(_ pts: [P2], _ x: Double, _ y: Double) -> Bool {

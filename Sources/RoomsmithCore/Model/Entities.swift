@@ -173,6 +173,9 @@ public struct Opening: Codable, Hashable, Identifiable, Sendable {
     /// Own lock; an opening is also locked while its wall is. It holds the place in the wall: a wall that moves takes the opening along.
     public var locked: Bool = false
     public var rev: Int64 = 0
+    /// A sliding door: its panels move inside the wall, nothing swings into a room (`inward` has no effect).
+    public var slides: Bool { kind == .door && style == .sliding }
+
     public init(id: UUID = UUID(), wallId: UUID, kind: OpeningKind, name: String = "", offset: MM, width: MM, height: MM, sill: MM) {
         self.id = id; self.wallId = wallId; self.kind = kind; self.name = name
         self.offset = offset; self.width = width; self.height = height; self.sill = sill
@@ -459,6 +462,9 @@ public struct FurnitureInstance: Codable, Hashable, Identifiable, Sendable {
     /// The piece never reports or receives collision warnings and is not a contact obstacle while dragging.
     /// Flat floor pieces (rugs) behave the same without the flag, see `CollisionChecker.isFree`.
     public var allowsOverlap: Bool = false
+    /// Room doors may swing over the piece, and overlaps with other furniture that only moving parts (open doors,
+    /// pulled drawers) cause are ignored. The closed bodies, walls and door passages are still checked.
+    public var allowsDoorOverlap: Bool = false
     public var rev: Int64 = 0
     public init(id: UUID = UUID(), definitionId: UUID, levelId: UUID, name: String, position: P3, rotationDeg: Double = 0) {
         self.id = id; self.definitionId = definitionId; self.levelId = levelId; self.name = name
@@ -467,7 +473,7 @@ public struct FurnitureInstance: Codable, Hashable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, definitionId, levelId, name, position, rotationDeg, size, materialOverrides, stateId, optionSelection
-        case groupId, productId, visible, locked, lightOn, allowsOverlap, rev
+        case groupId, productId, visible, locked, lightOn, allowsOverlap, allowsDoorOverlap, rev
     }
 
     // Written by hand so that data saved before a field existed (library files, pasteboard, transfers) still decodes.
@@ -489,7 +495,31 @@ public struct FurnitureInstance: Codable, Hashable, Identifiable, Sendable {
         locked = try c.decodeIfPresent(Bool.self, forKey: .locked) ?? false
         lightOn = try c.decodeIfPresent(Bool.self, forKey: .lightOn) ?? true
         allowsOverlap = try c.decodeIfPresent(Bool.self, forKey: .allowsOverlap) ?? false
+        allowsDoorOverlap = try c.decodeIfPresent(Bool.self, forKey: .allowsDoorOverlap) ?? false
         rev = try c.decodeIfPresent(Int64.self, forKey: .rev) ?? 0
+    }
+
+    // By hand as well: `allowsDoorOverlap` is written only when set, so data without it stays as it was.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(definitionId, forKey: .definitionId)
+        try c.encode(levelId, forKey: .levelId)
+        try c.encode(name, forKey: .name)
+        try c.encode(position, forKey: .position)
+        try c.encode(rotationDeg, forKey: .rotationDeg)
+        try c.encodeIfPresent(size, forKey: .size)
+        try c.encode(materialOverrides, forKey: .materialOverrides)
+        try c.encodeIfPresent(stateId, forKey: .stateId)
+        try c.encode(optionSelection, forKey: .optionSelection)
+        try c.encodeIfPresent(groupId, forKey: .groupId)
+        try c.encodeIfPresent(productId, forKey: .productId)
+        try c.encode(visible, forKey: .visible)
+        try c.encode(locked, forKey: .locked)
+        try c.encode(lightOn, forKey: .lightOn)
+        try c.encode(allowsOverlap, forKey: .allowsOverlap)
+        if allowsDoorOverlap { try c.encode(true, forKey: .allowsDoorOverlap) }
+        try c.encode(rev, forKey: .rev)
     }
 }
 
@@ -641,7 +671,7 @@ public struct ProjectSettings: Codable, Hashable, Sendable {
 }
 
 public struct Project: Codable, Hashable, Sendable {
-    public static let currentSchemaVersion = 5
+    public static let currentSchemaVersion = 6
 
     public var schemaVersion: Int = Project.currentSchemaVersion
     public var id: UUID = UUID()

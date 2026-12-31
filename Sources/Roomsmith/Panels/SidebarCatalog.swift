@@ -20,6 +20,7 @@ struct SidebarCatalogView: View {
             VStack(spacing: 6) {
                 HStack {
                     TextField("Search catalog", text: $search).textFieldStyle(.roundedBorder)
+                        .help("Filter the library by name or tag")
                         .accessibilityIdentifier("catalogSearch")
                     Button { library.dialog = .newCategory } label: { Image(systemName: "folder.badge.plus") }
                         .accessibilityLabel("New category")
@@ -46,7 +47,9 @@ struct SidebarCatalogView: View {
                                                     actions: LibraryTileActions(edit: { model.sheet = .furnitureBuilder(def.id) },
                                                                                 preview: { model.sheet = .furnitureBuilder(def.id) },
                                                                                 place: { model.addDefinitionInstance(def.id) }),
-                                                    placeLabel: "Place on \(model.activeLevel?.name ?? "level")")
+                                                    placeLabel: "Place on \(model.activeLevel?.name ?? "level")",
+                                                    tip: "\(def.name): drag into the plan or 3D view, double-click to edit",
+                                                    editTip: "Edit this design in the furniture builder")
                                         .contextMenu {
                                             Button("Edit…") { model.sheet = .furnitureBuilder(def.id) }
                                             Button("Place on \(model.activeLevel?.name ?? "level")") { model.addDefinitionInstance(def.id) }
@@ -76,6 +79,7 @@ struct SidebarCatalogView: View {
                                         .contentShape(Rectangle())
                                         .onTapGesture(count: 2) { materialEditor.open(selecting: m.id) }
                                         .accessibilityElement(children: .combine)
+                                        .help("Double-click to edit the material, right-click for more")
                                         .accessibilityLabel("Material \(m.name)")
                                         .accessibilityAction(named: "Edit") { materialEditor.open(selecting: m.id) }
                                         .contextMenu {
@@ -95,6 +99,7 @@ struct SidebarCatalogView: View {
                                             if !pr.manufacturer.isEmpty { Text(pr.manufacturer).font(.caption).foregroundStyle(Color(nsColor: .secondaryLabelColor)).lineLimit(1) }
                                         }
                                         .padding(.horizontal, 8)
+                                        .help("Right-click to delete an unused product")
                                         .contextMenu { Button("Delete", role: .destructive) { model.deleteCatalogEntry(pr.id) } }
                                     }
                                 }
@@ -116,7 +121,7 @@ struct SidebarCatalogView: View {
                 Button { model.confirmAndRemoveUnusedFurniture() } label: { Image(systemName: "trash.slash") }
                     .accessibilityLabel("Remove Unused Furniture")
                     .accessibilityIdentifier("removeUnusedFurniture")
-                    .help("Remove Unused Furniture: delete designs of this project that no placed piece uses")
+                    .help(removable == 0 ? "No unused furniture designs to remove" : "Remove Unused Furniture: delete designs of this project that no placed piece uses")
                     .disabled(removable == 0)
                 Spacer()
             }
@@ -139,6 +144,7 @@ struct SidebarCatalogView: View {
             .buttonStyle(.bordered).controlSize(.small)
             .tint(sectionFilter == s ? .accentColor : nil)
             .accessibilityAddTraits(sectionFilter == s ? .isSelected : [])
+            .help(s == nil ? "Show the whole catalog" : "Show only your “\(title)” furniture")
     }
 
     private func dims(_ s: Size3) -> String {

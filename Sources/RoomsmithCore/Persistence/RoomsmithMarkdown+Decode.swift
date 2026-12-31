@@ -117,13 +117,14 @@ extension RoomsmithMarkdown {
             return c
         }
         if let s = secs["definitions"] { p.definitions = try s.subs.map { try definition($0, ctx) } }
-        p.instances = try ctx.rows(secs["instances"], known: ["id", "definition", "level", "name", "position", "rotation", "size", "materialOverrides", "state", "group", "product", "visible", "locked", "lightOn", "allowsOverlap", "options", "rev"]) { r in
+        p.instances = try ctx.rows(secs["instances"], known: ["id", "definition", "level", "name", "position", "rotation", "size", "materialOverrides", "state", "group", "product", "visible", "locked", "lightOn", "allowsOverlap", "allowsDoorOverlap", "options", "rev"]) { r in
             var i = FurnitureInstance(id: try r.uuid("id"), definitionId: try r.uuid("definition"), levelId: try r.uuid("level"),
                                       name: try r.str("name", ""), position: try r.p3("position"), rotationDeg: try r.dbl("rotation", 0))
             i.size = try r.optSize("size"); i.materialOverrides = try r.optMatMap("materialOverrides") ?? [:]
             i.stateId = try r.optUUID("state"); i.groupId = try r.optUUID("group"); i.productId = try r.optUUID("product")
             i.visible = try r.bool("visible", true); i.locked = try r.bool("locked", false)
             i.lightOn = try r.bool("lightOn", true); i.allowsOverlap = try r.bool("allowsOverlap", false)
+            i.allowsDoorOverlap = try r.bool("allowsDoorOverlap", false)
             i.optionSelection = try r.matMap("options"); i.rev = try r.i64("rev", 0)
             return i
         }

@@ -15,6 +15,7 @@ struct LibraryDialogSheet: View {
             switch dialog {
             case .newCategory, .renameCategory, .renameEntry:
                 TextField("Name", text: $text).textFieldStyle(.roundedBorder)
+                    .help("New name; press Return to confirm")
                     .accessibilityIdentifier("libraryDialogName").onSubmit(commit)
             case .deleteCategory(let id):
                 Text("The furniture in this category is kept.").font(.callout).foregroundStyle(.secondary)
@@ -22,6 +23,7 @@ struct LibraryDialogSheet: View {
                     Text("Unsorted").tag(UUID?.none)
                     ForEach(library.categories.filter { $0.id != id }) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
+                .help("Category that receives the furniture of the deleted one")
             case .deleteEntry(let id):
                 Text("\"\(library.entry(id)?.name ?? "This entry")\" is deleted from My Furniture. Placed copies in projects stay.")
                     .font(.callout).foregroundStyle(.secondary)

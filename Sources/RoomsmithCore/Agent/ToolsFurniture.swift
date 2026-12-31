@@ -275,36 +275,40 @@ enum FurnitureTools {
                 }
                 return page.result(hits, revision: p.revision) { definitionRow($0, placed: counts[$0.id] ?? 0) }
             },
-            .write("furniture.create_instance", "Places a furniture design on a level. `position` is the footprint centre; z is the height of the underside above the floor. `allowsOverlap` exempts the piece from collision warnings (it also never blocks while dragging).",
+            .write("furniture.create_instance", "Places a furniture design on a level. `position` is the footprint centre; z is the height of the underside above the floor. `allowsOverlap` exempts the piece from collision warnings (it also never blocks while dragging); `allowsDoorOverlap` only forgives room door swings and moving parts (open doors, drawers, a folded-out bed).",
                    ["definitionId": S.uuid("Design from furniture.list_definitions."), "levelId": S.uuid("Level; default the active level."),
                     "position": S.p3("Footprint centre."), "rotationDeg": S.num("Degrees counter-clockwise from above (default 0)."),
                     "name": S.str("Instance name (default: design name)."), "size": S.size("Custom exact size (default: design size)."),
                     "allowsOverlap": S.bool("true: the piece may overlap furniture, walls and openings without a collision warning (default false). Flat floor pieces (z <= 0, height <= 150 mm) never collide anyway."),
+                    "allowsDoorOverlap": S.bool("true: room doors may swing over the piece, and in a pair with other furniture both pieces count in their closed state (open doors, drawers or a folded-out bed are ignored); closed bodies, walls and door passages are still checked (default false)."),
                     "options": optionsSchema,
                     "id": S.uuid("Optional id.")], required: ["definitionId", "position"]) { p, env, a in
                 let def = try a.requireUUID("definitionId")
                 guard p.definition(def) != nil else { throw ToolError.notFound("Definition", def) }
                 let size = try a.size3("size").map { try positive($0, "size") }
                 let allowsOverlap = try a.bool("allowsOverlap")
+                let allowsDoorOverlap = try a.bool("allowsDoorOverlap")
                 let id = try p.addInstance(definitionId: def, levelId: try env.level(a, in: p), position: try a.requireP3("position"),
                                            rotationDeg: try a.double("rotationDeg") ?? 0, name: try a.nonEmptyString("name"),
                                            size: size, id: try a.uuid("id") ?? UUID())
                 if let allowsOverlap, let k = p.instances.firstIndex(where: { $0.id == id }) { p.instances[k].allowsOverlap = allowsOverlap }
+                if let allowsDoorOverlap, let k = p.instances.firstIndex(where: { $0.id == id }) { p.instances[k].allowsDoorOverlap = allowsDoorOverlap }
                 if let o = a.raw("options"), !o.isNull { try applyOptions(&p, instance: id, o) }
                 return .object(["id": J.id(id), "ids": J.ids([id])])
             },
             .write("furniture.update_instance",
-                   "Changes one placed piece: name, exact position, rotation, custom size (null = design size), visibility, whether it may overlap (no collision warnings), per-component materials or the chosen options (colour, front, handle).",
+                   "Changes one placed piece: name, exact position, rotation, custom size (null = design size), visibility, whether it may overlap (no collision warnings, or only for doors), per-component materials or the chosen options (colour, front, handle).",
                    ["id": S.uuid("Furniture id."), "name": S.str("New name."), "position": S.p3("New footprint centre (z optional, keeps the current height)."),
                     "rotationDeg": S.num("Absolute rotation in degrees."), "size": S.size("Custom size, or null for the design size."),
                     "visible": S.bool("Visibility."),
                     "allowsOverlap": S.bool("true: the piece may overlap furniture, walls and openings without a collision warning; false restores the warnings."),
+                    "allowsDoorOverlap": S.bool("true: room doors may swing over the piece, and in a pair with other furniture both pieces count in their closed state (open doors, drawers or a folded-out bed are ignored); closed bodies, walls and door passages are still checked; false restores the warnings."),
                     "materials": S.obj("{\"<component name or id>\": material id/name, or null to restore the design's material}. Wins over an option colour given in the same call."),
                     "options": optionsSchema],
                    required: ["id"]) { p, _, a in
                 let id = try a.requireUUID("id")
                 guard let inst = p.instance(id) else { throw ToolError.notFound("Furniture", id) }
-                let keys = ["name", "position", "rotationDeg", "size", "visible", "allowsOverlap", "materials", "options"]
+                let keys = ["name", "position", "rotationDeg", "size", "visible", "allowsOverlap", "allowsDoorOverlap", "materials", "options"]
                 guard keys.contains(where: a.present) else { throw ToolError.invalid(nil, "Give at least one of: \(keys.joined(separator: ", "))") }
                 let name = try a.nonEmptyString("name")
                 let position = try a.p3("position", defaultZ: inst.position.z)
@@ -312,6 +316,7 @@ enum FurnitureTools {
                 let size = try a.size3("size").map { try positive($0, "size") }
                 let visible = try a.bool("visible")
                 let allowsOverlap = try a.bool("allowsOverlap")
+                let allowsDoorOverlap = try a.bool("allowsDoorOverlap")
                 var overrides: [UUID: UUID?] = [:]
                 if let m = try a.object("materials") {
                     guard let d = p.definition(inst.definitionId) else { throw ToolError.notFound("Definition", inst.definitionId) }
@@ -329,6 +334,7 @@ enum FurnitureTools {
                     if a.isNull("size") { i.size = nil } else if let size { i.size = size }
                     if let visible { i.visible = visible }
                     if let allowsOverlap { i.allowsOverlap = allowsOverlap }
+                    if let allowsDoorOverlap { i.allowsDoorOverlap = allowsDoorOverlap }
                     for (c, m) in overrides { i.materialOverrides[c] = m }
                 }
                 return .object([:])

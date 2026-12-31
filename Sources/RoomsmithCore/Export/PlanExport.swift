@@ -208,6 +208,10 @@ public enum PlanExport {
                     let off = ax.normal * (t / 6 * k)
                     openingLayer.items.append(.polyline([map(a0 + off), map(a1 + off)], stroke: Color.black, width: 0.15))
                 }
+            case .door where op.slides:
+                for line in Meshes.slidingPlanLines(op, a0: a0, a1: a1, thickness: t) {
+                    openingLayer.items.append(.polyline([map(line.0), map(line.1)], stroke: Color.black, width: 0.25))
+                }
             case .door:
                 let width = s1 - s0
                 let hinge = op.flipped ? a1 : a0

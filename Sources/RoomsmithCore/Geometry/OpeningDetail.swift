@@ -65,7 +65,8 @@ enum OpeningDetail {
 
     /// Adds the leaf to `m`. Local x runs from the hinge edge (0) to the free edge (`w`), y is the leaf thickness
     /// direction, z the height (`z0`..`z1`). `swing` is +1 when the leaf opens toward +y, otherwise -1.
-    static func addDoorLeaf(_ m: inout MeshData, _ o: Opening, local l: Local, width w: Double, z0: Double, z1: Double, swing: Double) {
+    static func addDoorLeaf(_ m: inout MeshData, _ o: Opening, local l: Local, width w: Double, z0: Double, z1: Double, swing: Double,
+                            sliding: SlidingParts = .all) {
         let t = leafHalf, r = MeshRole.openingFrame
         let style = OpeningStyle.doorStyles.contains(o.style) ? o.style : .smooth
         switch style {
@@ -83,7 +84,7 @@ enum OpeningDetail {
             m.addBox(l, stile, w - stile, -t, t, z1 - top, z1, r)
             addGlazing(&m, l, Rect(x0: stile, x1: w - stile, z0: z0 + bottom, z1: z1 - top), o)
         case .sliding:
-            addSlidingPanels(&m, l, o, width: w, z0: z0, z1: z1)
+            addSlidingPanels(&m, l, o, width: w, z0: z0, z1: z1, parts: sliding)
         default:
             break
         }
@@ -100,13 +101,22 @@ enum OpeningDetail {
         }
     }
 
-    private static func addSlidingPanels(_ m: inout MeshData, _ l: Local, _ o: Opening, width w: Double, z0: Double, z1: Double) {
-        let pw = w / 2 + 30, half = 10.0, stile = 50.0, r = MeshRole.openingFrame
-        // Top and bottom track.
-        m.addBox(l, 0, w, -35, 35, z1 - 30, z1, r)
-        m.addBox(l, 0, w, -35, 35, z0, z0 + 12, r)
+    /// The parts of a sliding door: the tracks with the panel standing at the hinge side, and the panel at the free side,
+    /// which slides in front of it.
+    enum SlidingParts { case all, standing, moving }
+
+    /// Width of each of the two panels of a sliding door for the clear width `w` inside the frame; they overlap in the middle.
+    static func slidingPanelWidth(_ w: Double) -> Double { min(w / 2 + 30, w) }
+
+    private static func addSlidingPanels(_ m: inout MeshData, _ l: Local, _ o: Opening, width w: Double, z0: Double, z1: Double, parts: SlidingParts) {
+        let pw = slidingPanelWidth(w), half = 10.0, stile = 50.0, r = MeshRole.openingFrame
+        if parts != .moving {
+            // Top and bottom track.
+            m.addBox(l, 0, w, -35, 35, z1 - 30, z1, r)
+            m.addBox(l, 0, w, -35, 35, z0, z0 + 12, r)
+        }
         let panels: [(x0: Double, y0: Double, y1: Double)] = [(0, -28, -28 + 2 * half), (w - pw, 8, 8 + 2 * half)]
-        for (i, pn) in panels.enumerated() {
+        for (i, pn) in panels.enumerated() where parts == .all || (parts == .moving) == (i == 1) {
             let x0 = pn.x0, x1 = pn.x0 + pw, zb = z0 + 12, zt = z1 - 30
             m.addBox(l, x0, x0 + stile, pn.y0, pn.y1, zb, zt, r)
             m.addBox(l, x1 - stile, x1, pn.y0, pn.y1, zb, zt, r)

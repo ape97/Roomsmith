@@ -56,6 +56,7 @@ struct MaterialEditorSheet: View {
                                 Image(systemName: "circle.fill").foregroundStyle(swatch(m.color))
                                 Text(m.name).lineLimit(1)
                             }
+                            .help("Edit \(m.name)")
                             .tag(m.id)
                         }
                     }
@@ -125,16 +126,17 @@ private struct MaterialDetailView: View {
             Form {
                 Section {
                     LabeledContent("Name") {
-                        NameField(title: "Material name", value: m.name) { v in rename(v) }
+                        NameField(title: "Material name", value: m.name, tip: "Name, unique within the project; Return applies") { v in rename(v) }
                     }
                     LabeledContent("Colour") {
                         ColorPicker("Colour", selection: $color, supportsOpacity: false).labelsHidden()
+                            .help("Main colour of the material")
                     }
                     UnitSliderRow(title: "Roughness", value: m.roughness, hint: "0 mirror, 1 matte") { v in set("Material Roughness") { $0.roughness = v } }
-                    UnitSliderRow(title: "Metallic", value: m.metallic, hint: "") { v in set("Material Metallic") { $0.metallic = v } }
+                    UnitSliderRow(title: "Metallic", value: m.metallic, hint: "0 non-metal, 1 metal") { v in set("Material Metallic") { $0.metallic = v } }
                     UnitSliderRow(title: "Opacity", value: m.opacity, hint: "0 invisible, 1 solid") { v in set("Material Opacity") { $0.opacity = v } }
                     LabeledContent("Texture tile") {
-                        LengthField(title: "Texture tile", value: m.textureTile, unit: model.unit, range: sizeLimit) { v in
+                        LengthField(title: "Texture tile", value: m.textureTile, unit: model.unit, range: sizeLimit, tip: "Real size of one repeat of the image texture") { v in
                             set("Material Texture Tile") { $0.textureTile = v }
                         }
                     }
@@ -167,19 +169,20 @@ private struct MaterialDetailView: View {
                         LabeledContent("Second colour") {
                             HStack {
                                 ColorPicker("Second colour", selection: $color2, supportsOpacity: false).labelsHidden()
+                                    .help("Second colour of the pattern")
                                 Button("Auto") { set("Material Second Colour") { $0.color2 = nil } }
                                     .disabled(m.color2 == nil)
                                     .help("Derive the second colour from the main colour")
                             }
                         }
                         LabeledContent("Pattern size") {
-                            LengthField(title: "Pattern size", value: m.patternSize, unit: model.unit, range: sizeLimit) { v in
+                            LengthField(title: "Pattern size", value: m.patternSize, unit: model.unit, range: sizeLimit, tip: "Real size of one repeat of the pattern") { v in
                                 set("Material Pattern Size") { $0.patternSize = v }
                             }
                         }
                         if m.pattern == .grid || m.pattern == .tiles || m.pattern == .wood {
                             LabeledContent("Joint width") {
-                                LengthField(title: "Joint width", value: m.grout, unit: model.unit, range: 0 ... 100) { v in
+                                LengthField(title: "Joint width", value: m.grout, unit: model.unit, range: 0 ... 100, tip: "Width of the joints between elements, 0 to 100 mm") { v in
                                     set("Material Joint Width") { $0.grout = v }
                                 }
                             }

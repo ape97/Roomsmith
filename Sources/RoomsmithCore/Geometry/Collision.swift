@@ -122,9 +122,22 @@ private struct FootItem {
     var z1: Double
     /// Never collides (see `CollisionChecker.isFree`).
     var free: Bool
+    /// `FurnitureInstance.allowsDoorOverlap`.
+    var allowsDoorOverlap: Bool
     /// The convex outlines of a piece in a moving state (`FurnitureResolver.collisionParts`); empty: `corners` is the shape.
     /// `corners` stays the hull around all of them (broad phase, standing-on test).
     var parts: [CollisionPart] = []
+    /// The outline without the state pose, for pairs with `allowsDoorOverlap`. Only set when the piece has `parts` and
+    /// some piece of the project uses the flag; `lo` and `hi` then cover it too.
+    var closed: [V2]?
+
+    /// The piece as it collides in a pair with `allowsDoorOverlap`: doors and drawers closed.
+    var closedItem: FootItem {
+        guard let closed else { return self }
+        var out = self
+        out.corners = closed; out.parts = []
+        return out
+    }
 
     /// Penetration of this piece into a convex polygon: the deepest of its parts.
     func depth(into poly: [V2]) -> Double? {
@@ -262,9 +275,12 @@ private final class Engine {
     var instIndex = SpatialIndex()
     var rooms: [Room] = []
     var issues: [IssueKey: Double] = [:]
+    /// Some piece has `allowsDoorOverlap`; without one no closed outline is ever needed.
+    let usesDoorOverlap: Bool
 
     init(project: Project, levelId: UUID, only: Set<UUID>?) {
         self.p = project; self.levelId = levelId; self.only = only
+        usesDoorOverlap = project.instances.contains(where: \.allowsDoorOverlap)
     }
 
     // MARK: footprints
@@ -275,11 +291,13 @@ private final class Engine {
         let def = defs[inst.definitionId]!
         let size = FurnitureResolver.size(of: inst, definition: def)
         let cs = FurnitureResolver.collisionOutline(of: inst, definition: def)
-        let b = bounds(of: cs)
+        let parts = FurnitureResolver.collisionParts(of: inst, definition: def) ?? []
+        let closed = usesDoorOverlap && !parts.isEmpty ? FurnitureResolver.closedOutline(of: inst, definition: def) : nil
+        let b = bounds(of: closed.map { cs + $0 } ?? cs)
         let it = FootItem(id: inst.id, groupId: inst.groupId ?? groupOf[inst.id], corners: cs, lo: b.lo, hi: b.hi,
                           z0: Double(inst.position.z), z1: Double(inst.position.z + size.height),
-                          free: CollisionChecker.isFree(inst, definition: def),
-                          parts: FurnitureResolver.collisionParts(of: inst, definition: def) ?? [])
+                          free: CollisionChecker.isFree(inst, definition: def), allowsDoorOverlap: inst.allowsDoorOverlap,
+                          parts: parts, closed: closed)
         cache[ri] = it
         return it
     }
@@ -287,8 +305,16 @@ private final class Engine {
     /// Cheap conservative box (no trigonometry) used by the brute-force broad phase.
     func looseBox(_ ri: Int) -> (V2, V2) {
         let inst = p.instances[recs[ri]]
-        let l = FurnitureResolver.localFootprint(of: inst, definition: defs[inst.definitionId]!)
-        let r = (l.half.x * l.half.x + l.half.y * l.half.y).squareRoot() + simd_length(l.center)
+        func radius(_ i: FurnitureInstance) -> Double {
+            let l = FurnitureResolver.localFootprint(of: i, definition: defs[i.definitionId]!)
+            return (l.half.x * l.half.x + l.half.y * l.half.y).squareRoot() + simd_length(l.center)
+        }
+        var r = radius(inst)
+        if usesDoorOverlap, inst.stateId != nil { // see `FootItem.closed`
+            var closed = inst
+            closed.stateId = nil
+            r = max(r, radius(closed))
+        }
         let c = inst.position.xy.v
         return (c - V2(r, r), c + V2(r, r))
     }
@@ -318,7 +344,7 @@ private final class Engine {
         if cursor < ax.length || segs.isEmpty { segs.append(seg(cursor, ax.length, nil)) }
 
         var swings: [Swing] = []
-        for o in openings where o.kind == .door {
+        for o in openings where o.kind == .door && !o.slides {
             let side = o.inward ? 1.0 : -1.0
             let n = ax.normal * side
             let s0 = Double(o.offset) - Double(o.width) / 2, s1 = Double(o.offset) + Double(o.width) / 2
@@ -375,6 +401,7 @@ private final class Engine {
     }
 
     func checkSwings(_ it: FootItem, _ info: WallInfo) {
+        guard !it.allowsDoorOverlap else { return }
         for s in info.swings where boxesOverlap(it.lo, it.hi, s.lo, s.hi) {
             let o = s.opening
             guard it.z0 < Double(o.sill + o.height), it.z1 > Double(o.sill) else { continue }
@@ -386,6 +413,9 @@ private final class Engine {
         if x.free || y.free { return }
         if let g = x.groupId, g == y.groupId { return }
         guard x.z0 < y.z1, y.z0 < x.z1, boxesOverlap(x.lo, x.hi, y.lo, y.hi) else { return }
+        // With `allowsDoorOverlap` on either side only the closed bodies collide, not open doors or drawers.
+        let doorsIgnored = x.allowsDoorOverlap || y.allowsDoorOverlap
+        let x = doorsIgnored ? x.closedItem : x, y = doorsIgnored ? y.closedItem : y
         guard let d = x.depth(into: y) else { return }
         // A piece standing on the other one (underside on a component top, footprint inside it) is not an overlap.
         if stands(x, on: iy, y) || stands(y, on: ix, x) { return }
@@ -547,12 +577,13 @@ extension CollisionChecker {
             let it = e.item(ri)
             if it.free || moving.contains(it.id) { continue }
             if let g = it.groupId, movingGroups.contains(g) { continue }
-            if it.parts.isEmpty {
-                out.append(ContactObstacle(polygon: it.corners, z0: it.z0, z1: it.z1, id: it.id))
+            func add(_ polygon: [V2], swings: Bool = false, pose: ContactPose = .only) {
+                out.append(ContactObstacle(polygon: polygon, z0: it.z0, z1: it.z1, id: it.id, swings: swings,
+                                           isPiece: true, allowsDoorOverlap: it.allowsDoorOverlap, pose: pose))
             }
-            for part in it.parts {
-                out.append(ContactObstacle(polygon: part.outline, z0: it.z0, z1: it.z1, id: it.id, swings: part.swings))
-            }
+            if it.parts.isEmpty { add(it.corners) }
+            for part in it.parts { add(part.outline, swings: part.swings, pose: it.closed == nil ? .only : .open) }
+            if let closed = it.closed { add(closed, pose: .closed) }
         }
 
         for s in p.skirtings where s.levelId == levelId && s.start != s.end {
@@ -577,7 +608,7 @@ extension CollisionChecker {
                 let o = sw.opening
                 let z0 = Double(o.sill), z1 = Double(o.sill + o.height)
                 guard z1 > z0 else { continue }
-                out.append(ContactObstacle(polygon: sw.poly, z0: z0, z1: z1, id: o.id))
+                out.append(ContactObstacle(polygon: sw.poly, z0: z0, z1: z1, id: o.id, doorSwing: true))
             }
         }
         return out

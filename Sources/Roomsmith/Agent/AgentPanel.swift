@@ -35,6 +35,7 @@ struct AgentPanel: View {
             }
             .toggleStyle(.switch)
             .controlSize(.large)
+            .help(store.agentWriteEnabled ? "Agents may change this project. Switch off for read-only access" : "Agents can only read. Switch on to let them edit")
             .accessibilityIdentifier("agentWriteToggle")
 
             TimelineView(.periodic(from: .now, by: 5)) { context in
@@ -49,8 +50,10 @@ struct AgentPanel: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     HStack {
                         Button(copied ? "Copied" : "Copy setup command") { copySetup() }
+                            .help("Copy the command that registers Roomsmith in Claude Code")
                             .accessibilityIdentifier("copySetupCommand")
                         Button("Copy socket path") { copy(host?.socketPath ?? AgentPaths.socketURL.path) }
+                            .help("Copy the path of the local socket agents connect to")
                         Spacer()
                     }
                     Text("Socket: \(host?.socketPath ?? AgentPaths.socketURL.path)")

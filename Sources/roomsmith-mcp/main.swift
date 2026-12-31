@@ -8,6 +8,7 @@ roomsmith-mcp \(RoomsmithMCP.version) - MCP bridge and CLI for the running Rooms
 Usage:
   roomsmith-mcp                         MCP server on stdin/stdout
   roomsmith-mcp tools                   list available tools
+  roomsmith-mcp tools <name>            description and JSON schema of one tool
   roomsmith-mcp call <tool> ['<json>']  call a tool, print the result as JSON
 
 Options:
@@ -98,9 +99,22 @@ func serve(_ options: Options) async -> Int32 {
 }
 
 func listTools(_ options: Options) async -> Int32 {
+    guard options.positional.count <= 2 else {
+        printError(usage)
+        return 2
+    }
+    let name = options.positional.count == 2 ? options.positional[1] : nil
     do {
-        let raw = try await makeClient(options, defaultClient: "cli").call(agentListToolsName)
+        let arguments: JSONValue = name.map { .object(["names": .array([.string($0)])]) } ?? .object([:])
+        let raw = try await makeClient(options, defaultClient: "cli").call(agentListToolsName, arguments: arguments)
         let tools = try raw.decode([ToolDescriptor].self)
+        if name != nil {
+            for tool in tools {
+                writeStdout("\(tool.name)  (\(tool.readOnly ? "ro" : "rw"))\n\n\(tool.description)\n")
+                writeStdout(tool.inputSchema.jsonString(pretty: true))
+            }
+            return 0
+        }
         let width = max(4, tools.map(\.name.count).max() ?? 4)
         writeStdout("NAME".padding(toLength: width, withPad: " ", startingAt: 0) + "  MODE  DESCRIPTION")
         for tool in tools.sorted(by: { $0.name < $1.name }) {

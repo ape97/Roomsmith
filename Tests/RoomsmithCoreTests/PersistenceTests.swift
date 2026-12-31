@@ -267,7 +267,7 @@ struct PersistenceTests {
         let text = """
         ---
         format: roomsmith
-        schema: 5
+        schema: 6
         id: 00000000-0000-4000-8000-000000000001
         name: T
         extra: 1
@@ -325,7 +325,7 @@ struct PersistenceTests {
     static let head = """
     ---
     format: roomsmith
-    schema: 5
+    schema: 6
     id: 00000000-0000-4000-8000-000000000001
     name: T
     revision: 0
@@ -489,16 +489,16 @@ struct PersistenceTests {
 
     @Test func migrationV1ToV2() throws {
         let (text, notes) = try ProjectMigration.migrate(Self.v1)
-        #expect(notes.count == 6, "\(notes)")
-        #expect(notes.first == "schema 1 → 2" && notes.last == "schema 4 → 5", "\(notes)")
-        #expect(text.contains("schema: 5"))
+        #expect(notes.count == 7, "\(notes)")
+        #expect(notes.first == "schema 1 → 2" && notes.last == "schema 5 → 6", "\(notes)")
+        #expect(text.contains("schema: 6"))
         #expect(!text.contains("| elevation |\n") && text.contains("| sill |"))
         #expect(text.contains("## Settings"))
         // Line numbers of old content are unchanged (Settings is appended); only schema and the Openings header differ.
         let old = Self.v1.components(separatedBy: "\n")
         let new = text.components(separatedBy: "\n")
         for (i, line) in old.enumerated() {
-            let expected = i == 2 ? "schema: 5" : line.hasSuffix("| height | elevation |") ? line.replacingOccurrences(of: "elevation", with: "sill") : line
+            let expected = i == 2 ? "schema: 6" : line.hasSuffix("| height | elevation |") ? line.replacingOccurrences(of: "elevation", with: "sill") : line
             #expect(new[i] == expected, "line \(i + 1)")
         }
 
@@ -509,61 +509,76 @@ struct PersistenceTests {
         #expect(p.revision == 7 && p.name == "Alt")
         #expect(warnings.contains { $0.hasPrefix("migrated:") })
 
-        // Migrated text is stable: v5 passes through unchanged, and the migrated result decodes without notes.
+        // Migrated text is stable: v6 passes through unchanged, and the migrated result decodes without notes.
         #expect(try ProjectMigration.migrate(text).notes.isEmpty)
         #expect(try ProjectMigration.migrate(text).text == text)
         #expect(try RoomsmithMarkdown.decode(text).warnings.isEmpty)
     }
 
-    @Test func migrationV2ToV5IsStampOnly() throws {
-        let v2 = Self.head.replacingOccurrences(of: "schema: 5", with: "schema: 2") + "\n\n## Levels\n| id | name | elevation | height | visible | locked | rev |\n|---|---|---|---|---|---|---|\n| 00000000-0000-4000-8000-000000000010 | EG | 0 | 2500 | yes | no | 1 |\n"
+    @Test func migrationV2ToV6IsStampOnly() throws {
+        let v2 = Self.head.replacingOccurrences(of: "schema: 6", with: "schema: 2") + "\n\n## Levels\n| id | name | elevation | height | visible | locked | rev |\n|---|---|---|---|---|---|---|\n| 00000000-0000-4000-8000-000000000010 | EG | 0 | 2500 | yes | no | 1 |\n"
         let (text, notes) = try ProjectMigration.migrate(v2)
-        #expect(notes == ["schema 2 → 3", "schema 3 → 4", "schema 4 → 5"], "\(notes)")
+        #expect(notes == ["schema 2 → 3", "schema 3 → 4", "schema 4 → 5", "schema 5 → 6"], "\(notes)")
         let old = v2.components(separatedBy: "\n")
         let new = text.components(separatedBy: "\n")
         #expect(new.count == old.count)
         for (i, line) in old.enumerated() {
-            #expect(new[i] == (line == "schema: 2" ? "schema: 5" : line), "line \(i + 1)")
+            #expect(new[i] == (line == "schema: 2" ? "schema: 6" : line), "line \(i + 1)")
         }
         let (_, warnings) = try RoomsmithMarkdown.decode(v2)
         #expect(warnings.contains { $0.hasPrefix("migrated:") })
     }
 
-    @Test func migrationV3ToV5IsStampOnly() throws {
-        let v3 = Self.head.replacingOccurrences(of: "schema: 5", with: "schema: 3") + "\n\n## Levels\n| id | name | elevation | height | visible | locked | rev |\n|---|---|---|---|---|---|---|\n| 00000000-0000-4000-8000-000000000010 | EG | 0 | 2500 | yes | no | 1 |\n"
+    @Test func migrationV3ToV6IsStampOnly() throws {
+        let v3 = Self.head.replacingOccurrences(of: "schema: 6", with: "schema: 3") + "\n\n## Levels\n| id | name | elevation | height | visible | locked | rev |\n|---|---|---|---|---|---|---|\n| 00000000-0000-4000-8000-000000000010 | EG | 0 | 2500 | yes | no | 1 |\n"
         let (text, notes) = try ProjectMigration.migrate(v3)
-        #expect(notes == ["schema 3 → 4", "schema 4 → 5"], "\(notes)")
+        #expect(notes == ["schema 3 → 4", "schema 4 → 5", "schema 5 → 6"], "\(notes)")
         let old = v3.components(separatedBy: "\n")
         let new = text.components(separatedBy: "\n")
         #expect(new.count == old.count)
         for (i, line) in old.enumerated() {
-            #expect(new[i] == (line == "schema: 3" ? "schema: 5" : line), "line \(i + 1)")
+            #expect(new[i] == (line == "schema: 3" ? "schema: 6" : line), "line \(i + 1)")
         }
         let (_, warnings) = try RoomsmithMarkdown.decode(v3)
         #expect(warnings.contains { $0.hasPrefix("migrated:") })
     }
 
-    @Test func migrationV4ToV5IsStampOnly() throws {
-        let v4 = Self.head.replacingOccurrences(of: "schema: 5", with: "schema: 4") + "\n\n## Levels\n| id | name | elevation | height | visible | locked | rev |\n|---|---|---|---|---|---|---|\n| 00000000-0000-4000-8000-000000000010 | A | 0 | 2500 | yes | no | 0 |"
+    @Test func migrationV4ToV6IsStampOnly() throws {
+        let v4 = Self.head.replacingOccurrences(of: "schema: 6", with: "schema: 4") + "\n\n## Levels\n| id | name | elevation | height | visible | locked | rev |\n|---|---|---|---|---|---|---|\n| 00000000-0000-4000-8000-000000000010 | A | 0 | 2500 | yes | no | 0 |"
         let (text, notes) = try ProjectMigration.migrate(v4)
-        #expect(notes == ["schema 4 → 5"], "\(notes)")
+        #expect(notes == ["schema 4 → 5", "schema 5 → 6"], "\(notes)")
         let old = v4.components(separatedBy: "\n")
         let new = text.components(separatedBy: "\n")
         #expect(new.count == old.count)
         for (i, line) in old.enumerated() {
-            #expect(new[i] == (line == "schema: 4" ? "schema: 5" : line), "line \(i + 1)")
+            #expect(new[i] == (line == "schema: 4" ? "schema: 6" : line), "line \(i + 1)")
         }
         let (p, warnings) = try RoomsmithMarkdown.decode(v4)
         #expect(warnings.contains { $0.hasPrefix("migrated:") })
         #expect(p.instances.isEmpty && p.definitions.isEmpty)
     }
 
-    @Test func freeCameraModeRoundTripsWithSchema5() throws {
+    @Test func migrationV5ToV6IsStampOnly() throws {
+        let v5 = Self.head.replacingOccurrences(of: "schema: 6", with: "schema: 5") + "\n\n## Levels\n| id | name | elevation | height | visible | locked | rev |\n|---|---|---|---|---|---|---|\n| 00000000-0000-4000-8000-000000000010 | A | 0 | 2500 | yes | no | 0 |"
+        let (text, notes) = try ProjectMigration.migrate(v5)
+        #expect(notes == ["schema 5 → 6"], "\(notes)")
+        let old = v5.components(separatedBy: "\n")
+        let new = text.components(separatedBy: "\n")
+        #expect(new.count == old.count)
+        for (i, line) in old.enumerated() {
+            #expect(new[i] == (line == "schema: 5" ? "schema: 6" : line), "line \(i + 1)")
+        }
+        let (p, warnings) = try RoomsmithMarkdown.decode(v5)
+        #expect(warnings.contains { $0.hasPrefix("migrated:") })
+        #expect(p.instances.isEmpty && p.definitions.isEmpty)
+    }
+
+    @Test func freeCameraModeRoundTripsWithCurrentSchema() throws {
         var p = Self.richProject()
         p.camera = CameraState(mode: .free, target: P3(1500, -2200, 1700), distance: 3000, yawDeg: 41.5, pitchDeg: -12.25, fovDeg: 70)
         p.cameras = [SavedCamera(id: Self.u(900), name: "Fly", state: CameraState(mode: .free, target: P3(10, 20, 1800), distance: 3000, yawDeg: -90, pitchDeg: 30))]
         let text = RoomsmithMarkdown.encode(p)
-        #expect(text.contains("schema: 5"))
+        #expect(text.contains("schema: 6"))
         #expect(text.contains("free"))
         let (q, warnings) = try RoomsmithMarkdown.decode(text)
         #expect(warnings.isEmpty, "\(warnings)")
@@ -573,7 +588,7 @@ struct PersistenceTests {
     }
 
     @Test func migrationRejectsNewerSchema() {
-        let newer = Self.v1.replacingOccurrences(of: "schema: 1", with: "schema: 6")
+        let newer = Self.v1.replacingOccurrences(of: "schema: 1", with: "schema: 7")
         #expect { try ProjectMigration.migrate(newer) } throws: { ($0 as? PersistenceError)?.message.contains("newer") == true }
         #expect(throws: PersistenceError.self) { try RoomsmithMarkdown.decode(newer) }
     }

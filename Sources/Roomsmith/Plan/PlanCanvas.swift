@@ -126,14 +126,20 @@ final class PlanNSView: NSView {
 
     // Misc
     var hint: String?
+    /// Key-hint bar (see `PlanKeyHints`): what it shows, the modifier keys seen last and a pending publish.
+    let keyHints: KeyHintModel
+    let hintSelection = HintSelectionCache()
+    var heldModifiers: NSEvent.ModifierFlags = []
+    var keyHintsScheduled = false
     var images: [UUID: NSImage?] = [:]
     var imagesFor: URL?
     var textCache: [String: NSAttributedString] = [:]
     /// Screen boxes of the dimension texts drawn in the current pass (see `PlanLabelFit`); cleared per pass.
     var dimLabelBoxes: [PlanLabelFit.Box] = []
 
-    init(model: AppModel) {
+    init(model: AppModel, keyHints: KeyHintModel = KeyHintModel()) {
         self.model = model
+        self.keyHints = keyHints
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         wantsLayer = true
         layer?.drawsAsynchronously = false
@@ -161,6 +167,9 @@ final class PlanNSView: NSView {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    /// The key hints depend on the keyboard focus; they are read again after drawing.
+    override func becomeFirstResponder() -> Bool { needsDisplay = true; return super.becomeFirstResponder() }
+    override func resignFirstResponder() -> Bool { needsDisplay = true; return super.resignFirstResponder() }
     override var isOpaque: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -251,7 +260,10 @@ final class PlanNSView: NSView {
         if let o = resignObserver { NotificationCenter.default.removeObserver(o); resignObserver = nil }
         if let w = window {
             resignObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: w, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.cancelDrags() }
+                MainActor.assumeIsolated {
+                    self?.heldModifiers = []
+                    self?.cancelDrags()
+                }
             }
             lastFrameRequest = model.frameSelectionRequest
             lastViewRequest = model.planViewRequest?.serial ?? 0

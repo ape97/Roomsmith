@@ -49,6 +49,8 @@ struct CommitField<Value: Equatable>: View {
     let onCommit: (Value) -> Bool
     var suffix: String?
     var alignment: TextAlignment = .trailing
+    /// Tooltip of the valid field; a default with the keys is used when nil.
+    var tip: String?
 
     @State private var text = ""
     @State private var invalid = false
@@ -67,7 +69,7 @@ struct CommitField<Value: Equatable>: View {
                 .onExitCommand { text = format(value); invalid = false }
                 .accessibilityLabel(title)
                 .accessibilityValue(invalid ? "\(text), invalid" : text)
-                .help(invalid ? "Not a valid value. Check the number and unit, then press Return. Esc restores the old value." : "")
+                .help(invalid ? "Not a valid value. Check the number and unit, then press Return. Esc restores the old value." : tip ?? "\(title): press Return to apply, Esc to restore")
             if invalid {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.caption)
                     .help("Not a valid value. Check the number and unit, then press Return. Esc restores the old value.")
@@ -106,13 +108,15 @@ struct LengthField: View {
     var range: ClosedRange<MM> = -coordinateLimit ... coordinateLimit
     /// Hides the unit label (for rows with several fields).
     var compact = false
+    var tip: String?
     let onCommit: (MM) -> Bool
 
     var body: some View {
         CommitField(title: title, value: value,
                     format: { unit.format($0, withUnit: false) },
                     parse: { s in LengthExpression.parse(s, defaultUnit: unit).flatMap { range.contains($0) ? $0 : nil } },
-                    onCommit: onCommit, suffix: compact ? nil : unit.rawValue)
+                    onCommit: onCommit, suffix: compact ? nil : unit.rawValue,
+                    tip: tip ?? "\(title) in \(unit.rawValue); sums like 1.2 m - 20 cm work, Return applies")
     }
 }
 
@@ -122,6 +126,7 @@ struct AngleField: View {
     let value: Double
     /// Values must lie in this range (default: any finite angle; commands normalise).
     var range: ClosedRange<Double> = -3600 ... 3600
+    var tip: String?
     let onCommit: (Double) -> Bool
 
     var body: some View {
@@ -133,7 +138,8 @@ struct AngleField: View {
                         guard let d = Double(t), d.isFinite, range.contains(d) else { return nil }
                         return (d * 10).rounded() / 10
                     },
-                    onCommit: onCommit, suffix: "\u{00B0}")
+                    onCommit: onCommit, suffix: "\u{00B0}",
+                    tip: tip ?? "\(title) in degrees; Return applies")
     }
 }
 
@@ -142,6 +148,7 @@ struct NameField: View {
     let title: String
     let value: String
     var allowEmpty = false
+    var tip: String?
     let onCommit: (String) -> Bool
 
     var body: some View {
@@ -150,7 +157,7 @@ struct NameField: View {
                         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
                         return t.isEmpty && !allowEmpty ? nil : t
                     },
-                    onCommit: onCommit, alignment: .leading)
+                    onCommit: onCommit, alignment: .leading, tip: tip ?? "\(title); Return applies")
     }
 }
 
@@ -180,6 +187,7 @@ struct MaterialPicker: View {
     var defaultLabel = "Default"
     /// Name above a full-width menu, so long material names stay readable in the narrow inspector.
     var stacked = false
+    var tip: String?
     let onChange: (UUID?) -> Void
 
     var body: some View {
@@ -206,6 +214,7 @@ struct MaterialPicker: View {
                 .tag(UUID?.some(m.id))
             }
         }
+        .help(tip ?? "Material used here; “\(defaultLabel)” removes your own choice")
     }
 }
 

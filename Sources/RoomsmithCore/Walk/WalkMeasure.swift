@@ -35,13 +35,14 @@ public enum WalkMeasure {
         return WalkMeasurement(kind: "window_sill", valueMm: Double(o.sill), detail: "Sill height above the floor")
     }
 
-    /// Clear width (valueMm) and clear height of a door or opening inside its frame.
+    /// Clear width (valueMm) and clear height of a door or opening inside its frame; for a sliding door the part that is
+    /// free when it is open.
     public static func doorClear(project: Project, openingId: UUID) throws -> (width: WalkMeasurement, height: Double) {
         guard let o = project.openings.first(where: { $0.id == openingId }) else { throw WalkMeasureError.notFound("Opening \(openingId)") }
         guard o.kind != .window else { throw WalkMeasureError.invalid("Opening \(openingId) is a window") }
         let ft = o.kind == .door ? Meshes.frameThickness(for: o) : 0
-        let w = Double(o.width) - 2 * ft, h = Double(o.height) - ft
-        return (WalkMeasurement(kind: "door_clear", valueMm: w, detail: "Clear width \(Int(w.rounded())) mm, clear height \(Int(h.rounded())) mm"), h)
+        let w = Meshes.clearWidth(of: o), h = Double(o.height) - ft
+        return (WalkMeasurement(kind: "door_clear", valueMm: w, detail: "Clear width\(o.slides ? " of the open sliding door" : "") \(Int(w.rounded())) mm, clear height \(Int(h.rounded())) mm"), h)
     }
 
     /// Shortest distance between the footprints of two furniture pieces (0 when they overlap or touch).

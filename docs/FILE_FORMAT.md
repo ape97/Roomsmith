@@ -16,7 +16,7 @@ Name.roomsmith/
 
 ## project.md structure
 
-1. Front matter between `---` lines: `format: roomsmith`, `schema: 5`, `id`, `name`, `revision` (Int, document revision).
+1. Front matter between `---` lines: `format: roomsmith`, `schema: 6`, `id`, `name`, `revision` (Int, document revision).
 2. `# <name>` title (informational), then `## <Section>` blocks. Prose lines are ignored.
 3. A section holds bullets (`- key: value`) and/or tables (header row, `|---|` separator, rows).
 4. Sections `Definitions`, `Groups`, `Products` hold one `### <uuid> · <name>` block per item (bullets plus `#### <Table>` tables).
@@ -100,12 +100,14 @@ text survive. Output is deterministic (dictionaries sorted by UUID/key), so unch
   - `#### Tracks`: `id | from | to | durationMs | easing`
   - `#### Keyframes`: `track | key | t | component | position | rotation | size | visible`. Header row per keyframe
     (`component` = `-`, carries `t`; `key` = index in the track), then one row per component override.
-- **Instances**: `id | definition | level | name | position | rotation | size | materialOverrides | state | group | product | visible | locked | lightOn | allowsOverlap | options | rev`
+- **Instances**: `id | definition | level | name | position | rotation | size | materialOverrides | state | group | product | visible | locked | lightOn | allowsOverlap | allowsDoorOverlap | options | rev`
   (`lightOn`: the lamps of the piece are on; a missing column reads as `yes`. `allowsOverlap`: the piece may overlap
   furniture, walls and openings without a collision warning and never stops a dragged piece; a missing column reads as
   `no`, so files from before the column load unchanged; the column came with schema 4, so an older app refuses such a
   file instead of dropping the value. Flat floor pieces such as rugs (underside at most 0 mm above the
-  floor, height up to 150 mm) behave the same without the flag; that is computed, not stored. `options`: the chosen option per group as `group=choice; ...` of ids, `-` = all defaults;
+  floor, height up to 150 mm) behave the same without the flag; that is computed, not stored. `allowsDoorOverlap`: room doors may swing over the piece and in a
+  pair with other furniture both pieces count in their closed state; the column is written only when some piece uses it, and a
+  missing column reads as `no`; the column came with schema 6. `options`: the chosen option per group as `group=choice; ...` of ids, `-` = all defaults;
   a missing column reads as no selection; the column came with schema 5.)
 - **Groups**: per `### <uuid> · <name>`: bullets `name`, `level`, `origin`, `rotation`, `members`, `activeConfiguration`,
   `product`, `locked`, `rev`; `#### Configurations`: `id | name | member | local | rotation | visible | state | materialOverrides`
@@ -120,7 +122,7 @@ text survive. Output is deterministic (dictionaries sorted by UUID/key), so unch
 ```markdown
 ---
 format: roomsmith
-schema: 5
+schema: 6
 id: 3f2a9c1e-0b7d-4c55-9a51-6d1d7a0b2e10
 name: Flat
 revision: 12
@@ -166,10 +168,11 @@ by `load`. Saving unchanged content writes nothing and creates no backup. `Proje
   runs through both steps (1 → 2 → 3).
 - **schema 3 → 4**: camera mode `free` (also for saved cameras); Instances column `allowsOverlap` (missing reads as `no`); stamp only. A schema 1 or 2 file runs through every step.
 - **schema 4 → 5**: furniture options: Definitions table `Options`, Instances column `options` (missing reads as no selection); stamp only.
+- **schema 5 → 6**: `## Skirtings`, setting `buildingLocked` (missing = false), Instances column `allowsDoorOverlap` (missing reads as `no`); stamp only.
 
-The rule is that every format addition (column, section, bullet key) bumps the schema number; `Project.currentSchemaVersion` is 5; the columns and keys for opening details, material patterns, lighting and lamps (added with schema 3) are optional on read (defaults above). An older app refuses a newer schema
+The rule is that every format addition (column, section, bullet key) bumps the schema number; `Project.currentSchemaVersion` is 6; the columns and keys for opening details, material patterns, lighting and lamps (added with schema 3) are optional on read (defaults above). An older app refuses a newer schema
 (`unsupported schema N (written by a newer Roomsmith version)`), so it never loads a file and silently drops the parts it
-does not know when saving again. New readers keep migrating older schemas via `ProjectMigration`, a chain of single steps (1 → 2 → 3 → 4 → 5 …), each stamping only its own target schema.
+does not know when saving again. New readers keep migrating older schemas via `ProjectMigration`, a chain of single steps (1 → 2 → 3 → 4 → 5 → 6 …), each stamping only its own target schema.
 
 Read-back details: an empty string list element (`[""]`) reads back as an empty list. Custom keys (`custom.<key>`) are
 trimmed when read, so keys must not have leading or trailing whitespace (such a key would not round-trip unchanged).

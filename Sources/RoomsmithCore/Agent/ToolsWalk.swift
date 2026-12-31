@@ -139,7 +139,7 @@ enum WalkTools {
                 return json(bridge.applyWalkSettings(decoded))
             },
             .action("walk.toggle_door",
-                    "Opens or closes a door, window or balcony door in the 3D view (animated; view state only, the project is untouched). Toggles unless `open` is given. `mode` turn (default) swings the sash or leaf open; tilt (windows and balcony doors with a handle only) tips it in at the top. Open doors can be walked through; closed ones block. Windows that are fixed, plain openings and windows too small to open are refused. Needs write access and the live 3D view.",
+                    "Opens or closes a door, window or balcony door in the 3D view (animated; view state only, the project is untouched). Toggles unless `open` is given. `mode` turn (default) swings the sash or leaf open (a sliding door moves one panel aside); tilt (windows and balcony doors with a handle only) tips it in at the top. Open doors can be walked through; closed ones block. Windows that are fixed, plain openings and windows too small to open are refused. Needs write access and the live 3D view.",
                     ["openingId": S.uuid("Door, window or balcony door."), "open": S.bool("true opens, false closes; omit to toggle."),
                      "mode": S.str("turn (default) or tilt.", values: ["turn", "tilt"])],
                     required: ["openingId"]) { env, a in

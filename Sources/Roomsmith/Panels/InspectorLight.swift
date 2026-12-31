@@ -53,7 +53,7 @@ private struct EmitterEditor: View {
     }
 
     var body: some View {
-        DisclosureGroup(emitter.name, isExpanded: $open) {
+        DisclosureGroup(isExpanded: $open) {
             LabeledContent("Name") { NameField(title: "Lamp name", value: emitter.name) { v in set("Rename lamp") { $0.name = v } } }
             Picker("Type", selection: Binding(get: { emitter.kind }, set: { v in _ = set("Change lamp type") { $0.kind = v } })) {
                 Text("Point").tag(LightKind.point)
@@ -112,6 +112,8 @@ private struct EmitterEditor: View {
             }
             .controlSize(.small)
             .help("Delete this lamp from the design")
+        } label: {
+            Text(emitter.name).help("Show or hide this lamp's settings")
         }
     }
 
